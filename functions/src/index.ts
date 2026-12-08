@@ -437,6 +437,8 @@ export const approveRetentionExpunge = onCall(
     }
 
     await removeSearchDocument(workspaceId, docId);
+    // Reading receipts are server-owned and must also be erased during approved expunge.
+    await db.recursiveDelete(documentRef.collection('readingReceipts'));
     const batch = db.batch();
     for (const version of versions.docs) batch.delete(version.ref);
     for (const comment of comments.docs) batch.delete(comment.ref);

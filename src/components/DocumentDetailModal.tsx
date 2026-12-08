@@ -41,6 +41,7 @@ import {
   getLocalBlob,
 } from '../utils/blobStore';
 import { getDocumentFileUrl } from '../services/fileService';
+import { ReadingReceipts } from './ReadingReceipts';
 import { CheckoutLockText, DocStatusText, SignatureStatusText } from './StatusLabel';
 
 interface DocumentDetailModalProps {
@@ -69,7 +70,7 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
   onRefresh,
 }) => {
   const [viewerTab, setViewerTab] = useState<'preview' | 'ocr'>('preview');
-  const [inspectorTab, setInspectorTab] = useState<'metadata' | 'versions' | 'comments' | 'actions'>('metadata');
+  const [inspectorTab, setInspectorTab] = useState<'metadata' | 'versions' | 'comments' | 'actions' | 'reading'>('metadata');
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [versions, setVersions] = useState<DocumentVersion[]>([]);
   const [comments, setComments] = useState<DocumentComment[]>([]);
@@ -587,6 +588,7 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
                 { id: 'metadata', label: 'Índices', icon: FileText },
                 { id: 'versions', label: `Versões (${versions.length || docRecord.version})`, icon: History },
                 { id: 'comments', label: `Anotações (${comments.length})`, icon: MessageSquare },
+                { id: 'reading', label: 'Leitura', icon: Check },
                 { id: 'actions', label: 'Fluxo & Sign', icon: GitBranch },
               ].map((t) => {
                 const Icon = t.icon;
@@ -628,6 +630,8 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
                   o check-in.
                 </div>
               )}
+
+              {inspectorTab === 'reading' && <ReadingReceipts key={docRecord.id + ':' + docRecord.version + ':' + docRecord.sha256} workspaceId={workspaceId} docId={docRecord.id} version={docRecord.version} sha256={docRecord.sha256} blocked={['expurgo', 'expurgo_pendente'].includes(docRecord.status)} />}
 
               {inspectorTab === 'metadata' && (
                 <div className="space-y-4">

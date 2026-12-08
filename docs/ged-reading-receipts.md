@@ -1,0 +1,3 @@
+# GED — confirmação de leitura
+
+Confirmação explícita por usuário autenticado, versão e SHA-256, registrada pelo servidor com timestamp Firestore. Não é assinatura digital nem comprovação de compreensão. A confirmação é idempotente e não pode ser alterada pelo cliente. Gestores e administradores podem consultar até 100 confirmações da versão corrente (com aviso de truncamento); outros membros consultam apenas sua própria confirmação. Uma nova versão ou hash exige nova confirmação. Expurgo aprovado remove os registros associados. A autorização segue a política atual de membros ativos do workspace; ACL granular de pastas, distribuição obrigatória e relatórios históricos paginados são funcionalidades futuras. O teste integrado usa Firebase emulado e dados sintéticos.
