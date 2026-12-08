@@ -128,3 +128,13 @@ test('suspending the operator invalidates the pending upload', async () => {
     assert.equal((await receive(p.id)).status, 403);
   } finally { await member.update({ status: 'ativo' }); }
 });
+
+
+test('oversized capture is rejected without consuming the pairing code', async () => {
+  const p = await pair();
+  const oversized = Buffer.alloc(3 * 1024 * 1024 + 1);
+  fixture.copy(oversized);
+  assert.equal((await upload(p, oversized)).status, 413);
+  assert.equal((await receive(p.id)).status, 202);
+  assert.equal((await upload(p)).status, 201);
+});

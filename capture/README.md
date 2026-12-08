@@ -37,7 +37,7 @@ Execute `cargo run --manifest-path capture/desktop/src-tauri/Cargo.toml`. No Lin
 
 ## Envio pareado ao GED
 
-Na tela Captura OCR do Santa Scan (HTTPS), gere um código válido por 15 minutos. Digitalize no aplicativo, cole o código, confira e confirme que o endereço de destino pertence à sua empresa e clique em Enviar último PDF. No navegador, clique em Receber PDF e revise OCR, pasta e tipo antes de publicar. Limite: 10 MiB por envio pareado. O PDF local continua salvo. O código é de uso único para upload e não contém credenciais Firebase. Faça deploy também da função cleanupCaptureInbox para eliminar arquivos temporários expirados. A publicação não é automática.
+Na tela Captura OCR do Santa Scan (HTTPS), gere um código válido por 15 minutos. Digitalize no aplicativo, cole o código, confira e confirme que o endereço de destino pertence à sua empresa e clique em Enviar último PDF. No navegador, clique em Receber PDF e revise OCR, pasta e tipo antes de publicar. Limite inicial: 3 MiB por PDF no envio pareado. O limite mantém margem para a codificação base64 do OCR diante do limite padrão de 4,5 MB da Vercel. Para lotes maiores, será necessário implementar transferência direta ao Storage e OCR por referência, em vez de aumentar apenas o limite Express. O PDF local continua salvo. O código é de uso único para upload e não contém credenciais Firebase. Faça deploy também da função cleanupCaptureInbox para eliminar arquivos temporários expirados. A publicação não é automática.
 
 ## Instalador Windows
 

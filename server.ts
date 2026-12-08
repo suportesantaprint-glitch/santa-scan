@@ -184,7 +184,7 @@ export function createApiApp() {
       res.locals.capture = data;
       next();
     } catch { res.status(503).json({ error: 'Captura indisponível.' }); }
-  }, express.raw({ type: 'application/pdf', limit: '10mb' }), async (req, res) => {
+  }, express.raw({ type: 'application/pdf', limit: 3 * 1024 * 1024, inflate: false }), async (req, res) => {
     const { id } = req.params;
     const data = res.locals.capture;
     const buffer = req.body;

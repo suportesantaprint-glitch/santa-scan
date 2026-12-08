@@ -57,9 +57,9 @@ async fn send_pdf(code: String, state: State<'_, ScannerLock>, last: State<'_, L
         let file = std::fs::File::open(path).map_err(|_| "PDF local indisponível.")?;
         use std::io::Read;
         let mut data = Vec::new();
-        file.take(10 * 1024 * 1024 + 1).read_to_end(&mut data).map_err(|_| "Falha ao ler PDF.")?;
-        if data.len() > 10 * 1024 * 1024 || !data.starts_with(b"%PDF-") {
-            return Err("Envio limitado a PDFs de até 10 MB.".into());
+        file.take(3 * 1024 * 1024 + 1).read_to_end(&mut data).map_err(|_| "Falha ao ler PDF.")?;
+        if data.len() > 3 * 1024 * 1024 || !data.starts_with(b"%PDF-") {
+            return Err("Envio limitado a PDFs de até 3 MiB. Reduza o DPI ou divida o lote.".into());
         }
         let client = reqwest::blocking::Client::builder().redirect(reqwest::redirect::Policy::none())
             .timeout(std::time::Duration::from_secs(120)).build().map_err(|_| "Falha de conexão.")?;

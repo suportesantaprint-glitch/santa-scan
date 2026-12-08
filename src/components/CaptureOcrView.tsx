@@ -224,7 +224,7 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
       if (!res.ok) throw new Error('Não foi possível gerar o código.');
       const data = await res.json() as { id: string; secret: string };
       setCapturePair({ id: data.id, workspaceId, code: `${window.location.origin}|${data.id}|${data.secret}` });
-      setCaptureMessage('Cole o código no Santa Capture. Ele vale por 15 minutos e recebe um PDF.');
+      setCaptureMessage('Cole o código no Santa Capture. Ele vale por 15 minutos e recebe um PDF de até 3 MiB.');
     } catch (err) { setCaptureMessage(err instanceof Error ? err.message : 'Falha no pareamento.'); }
     finally { setCaptureBusy(false); }
   };
