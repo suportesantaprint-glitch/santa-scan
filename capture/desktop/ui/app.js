@@ -7,11 +7,15 @@ for (const option of driver.options) {
 }
 if (linux) driver.value = "sane";
 let busy = false;
+let hasPdf = false;
+const pairCode = byId('pair-code'), send = byId('send');
 function notify(message) { status.textContent = message; }
 function update() {
   for (const id of ["driver", "refresh", "source", "dpi", "color"]) byId(id).disabled = busy;
   device.disabled = busy || !device.options.length || !device.options[0].value;
   scan.disabled = busy || !device.value;
+  pairCode.disabled = busy;
+  send.disabled = busy || !hasPdf || !pairCode.value.trim();
 }
 function clearDevices() {
   device.replaceChildren(new Option("Busque os equipamentos", ""));
@@ -35,8 +39,23 @@ byId("scan-form").addEventListener("submit", async event => {
   busy = true; update(); notify("Selecione o destino e aguarde a digitalização.");
   try {
     const path = await window.__TAURI__.core.invoke("scan_pdf", { driver: driver.value, device: device.value, source: byId("source").value, dpi: byId("dpi").value, color: byId("color").value });
+    if (path) hasPdf = true;
     notify(path ? "PDF gerado: " + path + ". Importe no Santa Scan." : "Digitalização cancelada.");
   } catch (error) { notify(String(error)); }
   finally { busy = false; update(); }
 });
 update();
+pairCode.addEventListener("input", () => {
+  byId("pair-origin").textContent = "Destino: " + pairCode.value.split("|")[0];
+  update();
+});
+send.addEventListener("click", async () => {
+  if (busy || !hasPdf || !pairCode.value.trim()) return;
+  busy = true; update(); notify("Enviando PDF ao destino informado...");
+  try {
+    await window.__TAURI__.core.invoke("send_pdf", { code: pairCode.value });
+    pairCode.value = ""; byId("pair-origin").textContent = "";
+    notify("PDF enviado. Clique em Receber PDF no Santa Scan para revisar.");
+  } catch (error) { notify(String(error)); }
+  finally { busy = false; update(); }
+});

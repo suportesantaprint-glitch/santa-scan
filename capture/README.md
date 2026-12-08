@@ -25,7 +25,7 @@ Importe o PDF gerado pela tela Captura OCR do Santa Scan. Nenhum documento ou to
 
 ## Limitações e homologação
 
-Esta etapa inclui uma interface Tauri local; integração direta com o navegador, envio automático, instalador, fila offline e homologação por modelo ainda estão pendentes. O mecanismo externo pode produzir arquivo parcial em caso de falha; inspecione-o antes de importar. Use uma pasta privada para documentos confidenciais.
+Esta etapa inclui uma interface Tauri local; o envio pareado está disponível para validação; instalador, fila offline e homologação por modelo ainda estão pendentes. O mecanismo externo pode produzir arquivo parcial em caso de falha; inspecione-o antes de importar. Use uma pasta privada para documentos confidenciais.
 
 Validar com hardware real: lista de dispositivos; mesa; ADF; duplex; scanner desconectado; atolamento; qualidade do PDF; importação no GED; autorização no workspace.
 
@@ -33,4 +33,8 @@ Documentação do mecanismo: https://www.naps2.com/doc/command-line
 
 ## Interface desktop
 
-Execute `cargo run --manifest-path capture/desktop/src-tauri/Cargo.toml`. No Linux instale as dependências WebKitGTK 4.1 e GTK 3 conforme https://v2.tauri.app/start/prerequisites/. A interface oferece busca de scanners, configuração de captura e diálogo nativo para salvar o PDF. A aplicação não expõe servidor HTTP nem transmite documentos. O CI gera executáveis para Windows e Linux; não são instaladores.
+Execute `cargo run --manifest-path capture/desktop/src-tauri/Cargo.toml`. No Linux instale as dependências WebKitGTK 4.1 e GTK 3 conforme https://v2.tauri.app/start/prerequisites/. A interface oferece busca de scanners, configuração de captura e diálogo nativo para salvar o PDF. A aplicação não expõe servidor HTTP local. O envio é iniciado explicitamente pelo operador, por HTTPS e código temporário. O CI gera executáveis para Windows e Linux; não são instaladores.
+
+## Envio pareado ao GED
+
+Na tela Captura OCR do Santa Scan (HTTPS), gere um código válido por 15 minutos. Digitalize no aplicativo, cole o código, confira o destino e clique em Enviar último PDF. No navegador, clique em Receber PDF e revise OCR, pasta e tipo antes de publicar. Limite: 10 MiB por envio pareado. O PDF local continua salvo. O código é de uso único para upload e não contém credenciais Firebase. Faça deploy também da função cleanupCaptureInbox para eliminar arquivos temporários expirados. A publicação não é automática.

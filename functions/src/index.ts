@@ -490,3 +490,18 @@ export const reindexWorkspaceDocuments = onCall(
     return { indexed };
   }
 );
+
+// Expired pairing files are temporary and must not become permanent GED storage.
+export const cleanupCaptureInbox = onSchedule(
+  { schedule: 'every 15 minutes', region: REGION },
+  async () => {
+    // Grace period prevents cleanup racing a request that was valid when it began.
+    const expired = await db.collection('captureSessions').where('expiresAt', '<=', Date.now() - 15 * 60_000).limit(200).get();
+    const bucket = getStorage(app).bucket(storageBucketName.value());
+    for (const doc of expired.docs) {
+      if (!/^[a-f0-9]{32}$/.test(doc.id)) continue;
+      await bucket.file(`capture-inbox/${doc.id}.pdf`).delete({ ignoreNotFound: true });
+      await doc.ref.delete();
+    }
+  }
+);
