@@ -85,7 +85,7 @@ async function authorizeWorkspace(
 
 const fileUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_FILE_SIZE, files: 1, fields: 0, parts: 1 },
+  limits: { fileSize: MAX_FILE_SIZE, files: 1, fields: 0, parts: 2 },
 });
 
 function safeFileName(fileName: string): string {
