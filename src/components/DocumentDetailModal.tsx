@@ -39,8 +39,8 @@ import {
   formatBytes,
   formatTimestamp,
   getLocalBlob,
-  saveLocalBlob,
 } from '../utils/blobStore';
+import { getDocumentFileUrl } from '../services/fileService';
 import { CheckoutLockText, DocStatusText, SignatureStatusText } from './StatusLabel';
 
 interface DocumentDetailModalProps {
@@ -76,6 +76,7 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
   const [loadingDetails, setLoadingDetails] = useState(true);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedbackError, setFeedbackError] = useState(false);
 
   // Editable metadata state
   const [editTitle, setEditTitle] = useState(docRecord.title);
@@ -87,7 +88,7 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
     size: number;
     mimeType: string;
     sha256: string;
-    dataUrl: string;
+    file: Blob;
   } | null>(null);
 
   // Comment state
@@ -122,14 +123,35 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
     async function load() {
       setLoadingDetails(true);
       try {
-        const [blob, details] = await Promise.all([
-          getLocalBlob(docRecord.sha256),
+        const [fileResult, detailsResult] = await Promise.allSettled([
+          docRecord.storagePath
+            ? getDocumentFileUrl({
+                workspaceId,
+                docId: docRecord.id,
+                versionNumber: docRecord.version,
+              })
+            : getLocalBlob(docRecord.sha256),
           fetchDocumentDetails(workspaceId, docRecord.id),
         ]);
         if (!active) return;
-        setBlobUrl(blob);
-        setVersions(details.versions);
-        setComments(details.comments);
+        if (fileResult.status === 'fulfilled') {
+          setBlobUrl(fileResult.value);
+        } else {
+          setBlobUrl(null);
+          setFeedback(fileResult.reason instanceof Error
+            ? fileResult.reason.message
+            : 'Não foi possível carregar o arquivo.');
+          setFeedbackError(true);
+        }
+        if (detailsResult.status === 'fulfilled') {
+          setVersions(detailsResult.value.versions);
+          setComments(detailsResult.value.comments);
+        } else {
+          setFeedback(detailsResult.reason instanceof Error
+            ? detailsResult.reason.message
+            : 'Não foi possível carregar versões e anotações.');
+          setFeedbackError(true);
+        }
       } finally {
         if (active) setLoadingDetails(false);
       }
@@ -138,11 +160,12 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
     return () => {
       active = false;
     };
-  }, [workspaceId, docRecord.id, docRecord.sha256]);
+  }, [workspaceId, docRecord.id, docRecord.sha256, docRecord.storagePath, docRecord.version]);
 
   const handleCheckout = async () => {
     setBusy(true);
     setFeedback(null);
+    setFeedbackError(false);
     try {
       await checkoutDocument({
         workspaceId,
@@ -161,26 +184,26 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
   const handleFileForNewVersion = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const buffer = await file.arrayBuffer();
-    const sha256 = await computeSha256Hex(buffer);
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-      await saveLocalBlob(sha256, dataUrl);
+    try {
+      const buffer = await file.arrayBuffer();
+      const sha256 = await computeSha256Hex(buffer);
       setNewVersionFile({
         name: file.name,
         size: file.size,
         mimeType: file.type || 'application/octet-stream',
         sha256,
-        dataUrl,
+        file,
       });
-    };
-    reader.readAsDataURL(file);
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Falha ao ler o arquivo selecionado.');
+      setFeedbackError(true);
+    }
   };
 
   const handleSaveMetadataOrCheckin = async (incrementVersion: boolean) => {
     setBusy(true);
     setFeedback(null);
+    setFeedbackError(false);
     try {
       const parsedTags = editTags
         .split(',')
@@ -199,6 +222,7 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
         newMetadata: editMetadata,
         newTags: parsedTags,
         newSha256: newVersionFile?.sha256 || docRecord.sha256,
+        newFile: newVersionFile?.file,
         revisionNotes:
           revisionNotes ||
           (incrementVersion ? 'Nova revisão publicada via Check-in' : 'Atualização de índices'),
@@ -207,8 +231,12 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
         actorName: currentUserName,
       });
 
-      if (newVersionFile?.dataUrl) {
-        setBlobUrl(newVersionFile.dataUrl);
+      if (newVersionFile) {
+        setBlobUrl(await getDocumentFileUrl({
+          workspaceId,
+          docId: docRecord.id,
+          versionNumber: incrementVersion ? docRecord.version + 1 : docRecord.version,
+        }));
       }
       setNewVersionFile(null);
       setRevisionNotes('');
@@ -220,6 +248,9 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
           ? `Versão v${docRecord.version + 1} publicada e check-in concluído.`
           : 'Metadados salvos no GED.'
       );
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Falha ao salvar metadados ou versão.');
+      setFeedbackError(true);
     } finally {
       setBusy(false);
     }
@@ -251,6 +282,7 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
     if (!wf) return;
     setBusy(true);
     setFeedback(null);
+    setFeedbackError(false);
     try {
       await startWorkflowInstance({
         workspaceId,
@@ -300,6 +332,7 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
 
   const handleStatusChange = async (nextStatus: DocumentStatus) => {
     setBusy(true);
+    setFeedbackError(false);
     try {
       await updateDocumentStatus({
         workspaceId,
@@ -339,7 +372,10 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
   };
 
   const handleDelete = async () => {
-    if (!isAdmin) return;
+    if (!isAdmin || docRecord.status !== 'expurgo_pendente') return;
+    if (!window.confirm(`Aprovar a exclusão permanente de "${docRecord.title}" e de todas as suas versões?`)) {
+      return;
+    }
     setBusy(true);
     try {
       await deleteDocumentRecord({
@@ -351,6 +387,9 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
       });
       await onRefresh();
       onClose();
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Falha ao executar a aprovação de expurgo.');
+      setFeedbackError(true);
     } finally {
       setBusy(false);
     }
@@ -410,7 +449,7 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
             ) : isLockedByMe ? (
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || Boolean(newVersionFile)}
                 onClick={() => handleSaveMetadataOrCheckin(false)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-amber-800 dark:text-amber-200 bg-amber-100 dark:bg-amber-900/50 hover:bg-amber-200 rounded-lg transition-colors cursor-pointer"
               >
@@ -572,7 +611,11 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
 
             <div className="flex-1 overflow-auto p-5 space-y-5">
               {feedback && (
-                <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
+                <div className={`p-3 rounded-lg border text-xs flex items-center gap-2 ${
+                  feedbackError
+                    ? 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-900 text-red-800 dark:text-red-300'
+                    : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300'
+                }`}>
                   <Check className="w-4 h-4 shrink-0" />
                   <span>{feedback}</span>
                 </div>
@@ -676,7 +719,7 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
                   {canEdit && (
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || Boolean(newVersionFile)}
                       onClick={() => handleSaveMetadataOrCheckin(false)}
                       className="w-full py-2 px-4 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
                     >
@@ -864,16 +907,19 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
                   <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 space-y-3">
                     <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white">
                       <PenTool className="w-4 h-4 text-blue-700 dark:text-blue-400" />
-                      Solicitar Assinatura Digital (Santa Sign)
+                      Registro de Assinatura (demonstração)
                     </div>
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                      Sem certificado ICP-Brasil, assinatura criptográfica ou validade jurídica.
+                    </p>
                     <select
                       value={sigType}
                       onChange={(e) => setSigType(e.target.value as SignatureType)}
                       className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
                     >
-                      <option value="eletronica_avancada">Assinatura Eletrônica Avançada (SHA-256)</option>
-                      <option value="icp_brasil_a1">Certificado Digital ICP-Brasil A1</option>
-                      <option value="icp_brasil_a3">Token / Smartcard ICP-Brasil A3</option>
+                      <option value="eletronica_avancada">Registro com hash SHA-256 (demonstração)</option>
+                      <option value="icp_brasil_a1">Fluxo A1 (simulação; sem certificado)</option>
+                      <option value="icp_brasil_a3">Fluxo A3 (simulação; sem token)</option>
                     </select>
                     <input
                       type="text"
@@ -926,12 +972,12 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => handleStatusChange('expurgo')}
+                        onClick={() => handleStatusChange('expurgo_pendente')}
                         className="px-3 py-1.5 text-xs font-medium bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 rounded-lg text-amber-800 dark:text-amber-300 cursor-pointer"
                       >
-                        Marcar para Expurgo
+                        Solicitar aprovação de expurgo
                       </button>
-                      {isAdmin && (
+                      {isAdmin && docRecord.status === 'expurgo_pendente' && (
                         <button
                           type="button"
                           disabled={busy}
@@ -939,7 +985,7 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
                           className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-red-50 dark:bg-red-950/40 hover:bg-red-100 rounded-lg text-red-700 dark:text-red-300 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
-                          Excluir Definitivamente
+                          Aprovar e excluir definitivamente
                         </button>
                       )}
                     </div>

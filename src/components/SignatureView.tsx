@@ -108,14 +108,15 @@ export const SignatureView: React.FC<SignatureViewProps> = ({
 
   const handleDownloadManifest = (req: SignatureRequest) => {
     const lines = [
-      'MANIFESTO DE ASSINATURA ELETRÔNICA — SANTA SCAN SIGN',
-      '====================================================',
+      'REGISTRO DEMONSTRATIVO DE EVENTOS — SANTA SCAN SIGN',
+      'SEM CERTIFICADO DIGITAL OU VALIDADE JURÍDICA',
+      '================================================',
       `Documento: ${req.docTitle} (${req.docCode})`,
       `Hash SHA-256 Original: ${req.docSha256}`,
       `Modalidade: ${req.signatureType}`,
       `Status do Envelope: ${req.status.toUpperCase()}`,
       `Hash Final Consolidado: ${req.signedHash || 'Pendente'}`,
-      `Certificado: ${req.certificateSubject || '—'}`,
+      `Identificação informada (não verificada): ${req.certificateSubject || '—'}`,
       '',
       'SIGNATÁRIOS:',
       ...req.signers.map(
@@ -135,9 +136,9 @@ export const SignatureView: React.FC<SignatureViewProps> = ({
   };
 
   const typeLabel = (t: SignatureType) => {
-    if (t === 'icp_brasil_a1') return 'ICP-Brasil A1';
-    if (t === 'icp_brasil_a3') return 'ICP-Brasil A3';
-    return 'Eletrônica Avançada SHA-256';
+    if (t === 'icp_brasil_a1') return 'Fluxo A1 (simulação)';
+    if (t === 'icp_brasil_a3') return 'Fluxo A3 (simulação)';
+    return 'Registro SHA-256 (demonstração)';
   };
 
   return (
@@ -170,6 +171,14 @@ export const SignatureView: React.FC<SignatureViewProps> = ({
           ))}
         </div>
 
+        <div
+          role="note"
+          className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+        >
+          <strong>Demonstração — sem validade jurídica.</strong> Este módulo registra eventos e hashes de integridade;
+          não assina criptograficamente o arquivo, não usa certificado ICP-Brasil e não substitui um provedor de assinatura.
+        </div>
+
         <button
           type="button"
           disabled={documents.length === 0}
@@ -191,8 +200,7 @@ export const SignatureView: React.FC<SignatureViewProps> = ({
             Nenhum envelope de assinatura nesta visão
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Crie um envelope para coletar assinaturas eletrônicas ou ICP-Brasil em
-            documentos do GED.
+            Crie um registro demonstrativo de participantes e eventos para documentos do GED.
           </p>
         </div>
       ) : (
@@ -230,7 +238,7 @@ export const SignatureView: React.FC<SignatureViewProps> = ({
                   {req.status === 'assinado' ? (
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                       <CheckCircle2 className="w-4 h-4" />
-                      Concluído &amp; Certificado
+                      Concluído (demonstração)
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
@@ -287,7 +295,7 @@ export const SignatureView: React.FC<SignatureViewProps> = ({
                     ) : (
                       <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
                         <ShieldCheck className="w-4 h-4" />
-                        Validado
+                        Registrado
                       </span>
                     )}
                   </div>
@@ -326,16 +334,16 @@ export const SignatureView: React.FC<SignatureViewProps> = ({
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Modalidade Criptográfica
+                Modalidade demonstrativa
               </label>
               <select
                 value={sigType}
                 onChange={(e) => setSigType(e.target.value as SignatureType)}
                 className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
               >
-                <option value="eletronica_avancada">Eletrônica Avançada (SHA-256)</option>
-                <option value="icp_brasil_a1">Certificado Digital ICP-Brasil A1</option>
-                <option value="icp_brasil_a3">Token / Smartcard ICP-Brasil A3</option>
+                <option value="eletronica_avancada">Registro com hash SHA-256 (demonstração)</option>
+                <option value="icp_brasil_a1">Fluxo A1 (simulação; sem certificado)</option>
+                <option value="icp_brasil_a3">Fluxo A3 (simulação; sem token)</option>
               </select>
             </div>
 
@@ -438,17 +446,16 @@ export const SignatureView: React.FC<SignatureViewProps> = ({
             <div className="flex items-center gap-2 text-blue-700 dark:text-blue-400">
               <ShieldCheck className="w-5 h-5" />
               <h3 className="text-base font-display font-bold text-slate-900 dark:text-white">
-                Confirmar Assinatura Digital
+                Registrar evento demonstrativo
               </h3>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Você está assinando eletronicamente o documento{' '}
-              <strong>{signingModalReq.req.docTitle}</strong>. Um selo SHA-256
-              vinculado ao seu usuário autenticado será gravado no manifesto.
+              Este registro <strong>não é uma assinatura digital válida</strong>. Será gravado um hash de evento
+              associado à sua conta, sem chave privada, certificado A1/A3 ou validação jurídica.
             </p>
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Identificação do Certificado / Titular
+                Texto informativo do signatário (não é certificado)
               </label>
               <input
                 type="text"

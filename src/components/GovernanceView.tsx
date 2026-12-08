@@ -4,6 +4,7 @@ import {
   Download,
   FileCode,
   Plus,
+  RefreshCw,
   Shield,
   Trash2,
   Users,
@@ -11,6 +12,7 @@ import {
 import {
   AuditLog,
   DocTypeField,
+  DocumentRecord,
   DocumentType,
   RetentionPolicy,
   UserRole,
@@ -22,6 +24,8 @@ import {
   createRetentionPolicy,
   updateWorkspaceSettings,
   upsertWorkspaceMember,
+  deleteDocumentRecord,
+  reindexWorkspaceDocuments,
 } from '../services/santaScanService';
 import { formatTimestamp } from '../utils/blobStore';
 
@@ -30,6 +34,7 @@ interface GovernanceViewProps {
   docTypes: DocumentType[];
   retentionPolicies: RetentionPolicy[];
   members: WorkspaceMember[];
+  documents: DocumentRecord[];
   auditLogs: AuditLog[];
   currentUserId: string;
   currentUserName: string;
@@ -42,6 +47,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
   docTypes,
   retentionPolicies,
   members,
+  documents,
   auditLogs,
   currentUserId,
   currentUserName,
@@ -50,6 +56,8 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
 }) => {
   const [subTab, setSubTab] = useState<'doctypes' | 'retention' | 'rbac' | 'audit'>('doctypes');
   const [busy, setBusy] = useState(false);
+  const [expungeError, setExpungeError] = useState<string | null>(null);
+  const [reindexMessage, setReindexMessage] = useState<string | null>(null);
 
   // DocType form
   const [dtCode, setDtCode] = useState('OC');
@@ -191,6 +199,42 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
     }
   };
 
+  const handleApproveExpunge = async (document: DocumentRecord) => {
+    if (!isAdmin || document.status !== 'expurgo_pendente') return;
+    if (!window.confirm(`Aprovar exclusão permanente de "${document.title}" e todas as versões?`)) {
+      return;
+    }
+    setBusy(true);
+    setExpungeError(null);
+    try {
+      await deleteDocumentRecord({
+        workspaceId: workspace.id,
+        docId: document.id,
+        docTitle: document.title,
+        actorId: currentUserId,
+        actorName: currentUserName,
+      });
+      await onRefresh();
+    } catch (error) {
+      setExpungeError(error instanceof Error ? error.message : 'Falha ao executar o expurgo aprovado.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReindex = async () => {
+    setBusy(true);
+    setReindexMessage(null);
+    try {
+      const count = await reindexWorkspaceDocuments(workspace.id);
+      setReindexMessage(`${count} documento(s) enviados ao índice central.`);
+    } catch (error) {
+      setReindexMessage(error instanceof Error ? error.message : 'Falha ao reindexar documentos.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const filteredLogs = auditLogs.filter((l) => {
     if (!auditSearch.trim()) return true;
     const q = auditSearch.toLowerCase();
@@ -249,7 +293,23 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
             </button>
           );
         })}
+        {isAdmin && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleReindex()}
+            className="ml-auto inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg disabled:opacity-50"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            {busy ? 'Processando...' : 'Reindexar busca'}
+          </button>
+        )}
       </div>
+      {reindexMessage && (
+        <p role="status" className="text-xs text-slate-600 dark:text-slate-300">
+          {reindexMessage}
+        </p>
+      )}
 
       {subTab === 'doctypes' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -433,6 +493,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
       )}
 
       {subTab === 'retention' && (
+        <>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
@@ -558,6 +619,52 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
             </button>
           </form>
         </div>
+        {isAdmin && (
+          <section className="mt-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                Aprovação de Expurgo ({documents.filter((document) => document.status === 'expurgo_pendente').length})
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                A exclusão dos binários e metadados só ocorre após aprovação explícita.
+              </p>
+            </div>
+            {expungeError && (
+              <p role="alert" className="px-5 py-3 text-xs text-red-700 dark:text-red-300">
+                {expungeError}
+              </p>
+            )}
+            {documents.filter((document) => document.status === 'expurgo_pendente').length === 0 ? (
+              <p className="p-5 text-xs text-slate-500 dark:text-slate-400">
+                Nenhum documento aguarda aprovação.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {documents.filter((document) => document.status === 'expurgo_pendente').map((document) => (
+                  <div key={document.id} className="flex items-center justify-between gap-4 px-5 py-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-medium text-slate-900 dark:text-white">
+                        {document.title}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {document.code} · prazo {document.retentionUntil}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleApproveExpunge(document)}
+                      className="shrink-0 rounded-lg bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-50 dark:bg-red-950/40 dark:text-red-300"
+                    >
+                      {busy ? 'Processando...' : 'Aprovar exclusão'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+        </>
       )}
 
       {subTab === 'rbac' && (

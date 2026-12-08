@@ -19,9 +19,7 @@ import {
 } from '../services/santaScanService';
 import {
   computeSha256Hex,
-  computeStringSha256,
   formatBytes,
-  saveLocalBlob,
 } from '../utils/blobStore';
 
 interface CaptureOcrViewProps {
@@ -41,7 +39,7 @@ interface BatchItem {
   mimeType: string;
   fileSize: number;
   sha256: string;
-  dataUrl: string;
+  file: Blob;
   base64Data?: string;
   textContent?: string;
   status: 'queued' | 'processing' | 'ready' | 'published' | 'error';
@@ -156,20 +154,17 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
 
       let textContent: string | undefined;
       let base64Data: string | undefined;
-      let dataUrl = '';
 
       if (file.type.startsWith('text/') || file.name.endsWith('.txt') || file.name.endsWith('.csv')) {
         textContent = await file.text();
-        dataUrl = `data:text/plain;charset=utf-8,${encodeURIComponent(textContent)}`;
       } else {
-        dataUrl = await new Promise<string>((resolve) => {
+        const dataUrl = await new Promise<string>((resolve) => {
           const reader = new FileReader();
           reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
           reader.readAsDataURL(file);
         });
         const commaIdx = dataUrl.indexOf(',');
         base64Data = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : '';
-        await saveLocalBlob(sha256, dataUrl);
       }
 
       const defaultDocTypeId = docTypes[0]?.id || '';
@@ -179,7 +174,7 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
         mimeType: file.type || 'application/octet-stream',
         fileSize: file.size,
         sha256,
-        dataUrl,
+        file,
         base64Data,
         textContent,
         status: 'queued',
@@ -202,42 +197,6 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
     for (const item of newBatch) {
       void runOcrForItem(item);
     }
-  };
-
-  const handleSimulateScannerDocument = async (preset: 'nfe' | 'contrato') => {
-    const sampleText =
-      preset === 'nfe'
-        ? `PREFEITURA MUNICIPAL — NOTA FISCAL DE SERVIÇOS ELETRÔNICA (NFS-e)\nNúmero NF: 009481 | Série: E\nData de Emissão: 08/12/2026\nEmitente: NEXUS LOGÍSTICA E SUPRIMENTOS LTDA | CNPJ: 18.490.221/0001-75\nTomador: SANTA PRINT CORPORATIVO LTDA | CNPJ: 12.345.678/0001-90\nDiscriminação: Serviços de transporte e distribuição expressa de impressos corporativos.\nValor Total dos Serviços: R$ 4.780,00\nCentro de Custo: LOG-02`
-        : `CONTRATO DE PRESTAÇÃO DE SERVIÇOS DE MANUTENÇÃO PREVENTIVA Nº 088/2026\nContratante: SANTA PRINT MATRIZ LTDA\nContratada: TECNOPRINT SERVIÇOS TÉCNICOS S.A. | CNPJ: 33.910.445/0001-08\nObjeto: Manutenção corretiva e preventiva de parque gráfico corporativo com SLA de 4 horas úteis.\nValor Mensal: R$ 6.900,00\nVigência Até: 2028-12-31`;
-
-    const fileName =
-      preset === 'nfe' ? 'Scanner_NFe_009481.txt' : 'Scanner_Contrato_088_2026.txt';
-    const sha256 = await computeStringSha256(sampleText + Date.now());
-    const localId = `cap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const defaultDocTypeId = docTypes[0]?.id || '';
-
-    const item: BatchItem = {
-      localId,
-      fileName,
-      mimeType: 'text/plain',
-      fileSize: new Blob([sampleText]).size,
-      sha256,
-      dataUrl: '',
-      textContent: sampleText,
-      status: 'queued',
-      title: preset === 'nfe' ? 'NFS-e 009481 · Nexus Logística' : 'Contrato 088/2026 · Tecnoprint',
-      folderId: folders[0]?.id || '',
-      docTypeId: defaultDocTypeId,
-      ocrText: sampleText,
-      summary: '',
-      tags: '',
-      metadata: {},
-      retentionUntil: computeRetentionDate(defaultDocTypeId),
-    };
-
-    setItems((prev) => [item, ...prev]);
-    setSelectedId(localId);
-    void runOcrForItem(item);
   };
 
   const handlePublishItem = async (item: BatchItem) => {
@@ -300,12 +259,18 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
         status: 'indexado',
         retentionUntil: item.retentionUntil,
         sha256: item.sha256,
+        file: item.file,
         ownerId: currentUserId,
         ownerName: currentUserName,
       });
 
       updateItem(item.localId, { status: 'published' });
       await onRefresh();
+    } catch (error) {
+      updateItem(item.localId, {
+        status: 'error',
+        errorMsg: error instanceof Error ? error.message : 'Falha ao armazenar/publicar o documento.',
+      });
     } finally {
       setPublishingId(null);
     }
@@ -320,9 +285,9 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
             Captura Inteligente em Lote &amp; Motor OCR
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-400 max-w-2xl leading-relaxed">
-            Envie PDFs, imagens digitalizadas (PNG/JPG) ou documentos de texto. O motor
-            OCR extrai o texto integral para busca full-text, identifica o tipo
-            documental e preenche automaticamente os campos de indexação.
+            Digitalize para PDF ou imagem na impressora/scanner e envie os arquivos aqui.
+            O arquivo original será armazenado centralmente; o OCR sugere texto, tipo e
+            campos de indexação para revisão.
           </p>
         </div>
 
@@ -339,23 +304,6 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
             />
           </label>
 
-          <button
-            type="button"
-            onClick={() => handleSimulateScannerDocument('nfe')}
-            className="inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <ScanLine className="w-3.5 h-3.5" />
-            Simular Scanner NF-e
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSimulateScannerDocument('contrato')}
-            className="inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <ScanLine className="w-3.5 h-3.5" />
-            Simular Scanner Contrato
-          </button>
         </div>
       </div>
 

@@ -188,7 +188,7 @@ service cloud.firestore {
 
     function isValidDocumentRecord(data, workspaceId) {
       return data.keys().hasAll(['workspaceId', 'folderId', 'docTypeId', 'docTypeName', 'code', 'title', 'fileName', 'mimeType', 'fileSize', 'ocrText', 'summary', 'metadata', 'tags', 'version', 'status', 'checkedOutBy', 'checkedOutByName', 'retentionUntil', 'signatureStatus', 'sha256', 'ownerId', 'ownerName', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['workspaceId', 'folderId', 'docTypeId', 'docTypeName', 'code', 'title', 'fileName', 'mimeType', 'fileSize', 'ocrText', 'summary', 'metadata', 'tags', 'version', 'status', 'checkedOutBy', 'checkedOutByName', 'retentionUntil', 'signatureStatus', 'sha256', 'ownerId', 'ownerName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'folderId', 'docTypeId', 'docTypeName', 'code', 'title', 'fileName', 'mimeType', 'fileSize', 'ocrText', 'summary', 'metadata', 'tags', 'version', 'status', 'checkedOutBy', 'checkedOutByName', 'retentionUntil', 'signatureStatus', 'sha256', 'storagePath', 'ownerId', 'ownerName', 'createdAt', 'updatedAt']) &&
         data.workspaceId == workspaceId &&
         isValidId(data.folderId) &&
         isValidId(data.docTypeId) &&
@@ -205,12 +205,13 @@ service cloud.firestore {
         data.tags.size() <= 10 &&
         (data.tags.size() == 0 || data.tags[0] is string) &&
         data.version is int && data.version >= 1 && data.version <= 999 &&
-        data.status in ['rascunho', 'indexado', 'em_fluxo', 'aprovado', 'assinado', 'arquivado', 'expurgo'] &&
+        data.status in ['rascunho', 'indexado', 'em_fluxo', 'aprovado', 'assinado', 'arquivado', 'expurgo_pendente', 'expurgo'] &&
         isOptStr(data.checkedOutBy, 128) &&
         isOptStr(data.checkedOutByName, 120) &&
         isOptStr(data.retentionUntil, 40) &&
         data.signatureStatus in ['nao_requerida', 'pendente', 'assinado'] &&
         isNonEmptyStr(data.sha256, 8, 128) &&
+        (!data.keys().hasAny(['storagePath']) || isOptStr(data.storagePath, 600)) &&
         isValidId(data.ownerId) &&
         isNonEmptyStr(data.ownerName, 1, 120) &&
         data.createdAt is timestamp &&
@@ -219,7 +220,7 @@ service cloud.firestore {
 
     function isValidDocumentVersion(data, workspaceId, docId) {
       return data.keys().hasAll(['workspaceId', 'docId', 'versionNumber', 'notes', 'fileName', 'fileSize', 'sha256', 'authorId', 'authorName', 'createdAt']) &&
-        data.keys().hasOnly(['workspaceId', 'docId', 'versionNumber', 'notes', 'fileName', 'fileSize', 'sha256', 'authorId', 'authorName', 'createdAt']) &&
+        data.keys().hasOnly(['workspaceId', 'docId', 'versionNumber', 'notes', 'fileName', 'fileSize', 'sha256', 'storagePath', 'authorId', 'authorName', 'createdAt']) &&
         data.workspaceId == workspaceId &&
         data.docId == docId &&
         data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 999 &&
@@ -227,6 +228,7 @@ service cloud.firestore {
         isNonEmptyStr(data.fileName, 1, 200) &&
         data.fileSize is int && data.fileSize >= 0 && data.fileSize <= 104857600 &&
         isNonEmptyStr(data.sha256, 8, 128) &&
+        (!data.keys().hasAny(['storagePath']) || isOptStr(data.storagePath, 600)) &&
         isValidId(data.authorId) &&
         isNonEmptyStr(data.authorName, 1, 120) &&
         data.createdAt is timestamp;
@@ -263,7 +265,7 @@ service cloud.firestore {
 
     function isValidWorkflowInstance(data, workspaceId) {
       return data.keys().hasAll(['workspaceId', 'workflowId', 'workflowName', 'docId', 'docTitle', 'docCode', 'protocol', 'currentStepIndex', 'currentStepName', 'currentAssigneeRole', 'status', 'priority', 'slaHours', 'history', 'requesterId', 'requesterName', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['workspaceId', 'workflowId', 'workflowName', 'docId', 'docTitle', 'docCode', 'protocol', 'currentStepIndex', 'currentStepName', 'currentAssigneeRole', 'status', 'priority', 'slaHours', 'history', 'requesterId', 'requesterName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'workflowId', 'workflowName', 'docId', 'docTitle', 'docCode', 'protocol', 'currentStepIndex', 'currentStepName', 'currentAssigneeRole', 'currentAssigneeId', 'stepStartedAt', 'slaDueAt', 'slaEscalatedAt', 'status', 'priority', 'slaHours', 'history', 'requesterId', 'requesterName', 'createdAt', 'updatedAt']) &&
         data.workspaceId == workspaceId &&
         isValidId(data.workflowId) &&
         isNonEmptyStr(data.workflowName, 1, 120) &&
@@ -274,6 +276,10 @@ service cloud.firestore {
         data.currentStepIndex is int && data.currentStepIndex >= 0 && data.currentStepIndex <= 12 &&
         isNonEmptyStr(data.currentStepName, 1, 120) &&
         data.currentAssigneeRole in ['admin', 'gestor', 'operador', 'auditor'] &&
+        (!data.keys().hasAny(['currentAssigneeId']) || isOptStr(data.currentAssigneeId, 128)) &&
+        (!data.keys().hasAny(['stepStartedAt']) || data.stepStartedAt is timestamp) &&
+        (!data.keys().hasAny(['slaDueAt']) || data.slaDueAt == null || data.slaDueAt is timestamp) &&
+        (!data.keys().hasAny(['slaEscalatedAt']) || data.slaEscalatedAt == null || data.slaEscalatedAt is timestamp) &&
         data.status in ['em_andamento', 'aprovado', 'reprovado', 'devolvido', 'cancelado'] &&
         data.priority in ['baixa', 'normal', 'alta', 'urgente'] &&
         data.slaHours is int && data.slaHours >= 1 && data.slaHours <= 720 &&
@@ -523,14 +529,14 @@ service cloud.firestore {
             // Action: Check-in / Publish new version / Edit metadata (must hold lock or document unlocked)
             (
               (existing().checkedOutBy == '' || existing().checkedOutBy == request.auth.uid || isWorkspaceManager(workspaceId)) &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['folderId', 'docTypeId', 'docTypeName', 'title', 'fileName', 'mimeType', 'fileSize', 'ocrText', 'summary', 'metadata', 'tags', 'version', 'status', 'checkedOutBy', 'checkedOutByName', 'retentionUntil', 'signatureStatus', 'sha256', 'updatedAt'])
+              incoming().diff(existing()).affectedKeys().hasOnly(['folderId', 'docTypeId', 'docTypeName', 'title', 'fileName', 'mimeType', 'fileSize', 'ocrText', 'summary', 'metadata', 'tags', 'version', 'status', 'checkedOutBy', 'checkedOutByName', 'retentionUntil', 'signatureStatus', 'sha256', 'storagePath', 'updatedAt'])
             ) ||
             // Action: BPM status / Signature status transition
             (
               incoming().diff(existing()).affectedKeys().hasOnly(['status', 'signatureStatus', 'updatedAt'])
             )
           );
-        allow delete: if isValidId(workspaceId) && isValidId(docId) && isWorkspaceAdmin(workspaceId);
+        allow delete: if false;
 
         match /versions/{versionId} {
           allow get: if isValidId(workspaceId) && isValidId(docId) && isValidId(versionId) && isWorkspaceMember(workspaceId);
@@ -613,7 +619,25 @@ service cloud.firestore {
             (!(existing().status in ['aprovado', 'reprovado', 'cancelado']) && canWriteWorkspaceData(workspaceId)) ||
             isWorkspaceAdmin(workspaceId)
           ) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['currentStepIndex', 'currentStepName', 'currentAssigneeRole', 'status', 'priority', 'history', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['currentStepIndex', 'currentStepName', 'currentAssigneeRole', 'currentAssigneeId', 'stepStartedAt', 'slaDueAt', 'slaEscalatedAt', 'slaHours', 'status', 'priority', 'history', 'updatedAt']) &&
+          (
+            isWorkspaceAdmin(workspaceId) ||
+            (
+              isWorkspaceMember(workspaceId) &&
+              (
+                (
+                  existing().keys().hasAny(['currentAssigneeId']) &&
+                  existing().currentAssigneeId is string &&
+                  existing().currentAssigneeId != '' &&
+                  existing().currentAssigneeId == request.auth.uid
+                ) ||
+                (
+                  (!existing().keys().hasAny(['currentAssigneeId']) || existing().currentAssigneeId == '') &&
+                  get(memberPath(workspaceId, request.auth.uid)).data.role == existing().currentAssigneeRole
+                )
+              )
+            )
+          );
         allow delete: if isValidId(workspaceId) && isValidId(instanceId) && isWorkspaceAdmin(workspaceId);
       }
 
@@ -654,6 +678,19 @@ service cloud.firestore {
           incoming().createdAt == request.time &&
           isWorkspaceMember(workspaceId);
         allow update, delete: if false;
+      }
+
+      match /notifications/{notificationId} {
+        allow get, list: if isValidId(workspaceId) &&
+          isWorkspaceMember(workspaceId) &&
+          resource.data.workspaceId == workspaceId &&
+          (resource.data.recipientId == request.auth.uid || isWorkspaceAdmin(workspaceId));
+        allow update: if isValidId(workspaceId) &&
+          isWorkspaceMember(workspaceId) &&
+          existing().recipientId == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['read']) &&
+          incoming().read is bool;
+        allow create, delete: if false;
       }
     }
   }

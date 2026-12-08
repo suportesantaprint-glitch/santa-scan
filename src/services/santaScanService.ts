@@ -1,7 +1,7 @@
 import { User } from 'firebase/auth';
 import {
+  Timestamp,
   collection,
-  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -11,11 +11,15 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
 import {
+  auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
   OperationType,
   db,
+  functions,
   handleFirestoreError,
 } from '../firebase';
 import {
@@ -42,8 +46,10 @@ import {
   WorkflowStep,
   Workspace,
   WorkspaceMember,
+  WorkspaceNotification,
 } from '../types/santaScan';
 import { computeStringSha256 } from '../utils/blobStore';
+import { deleteUnreferencedUpload, uploadDocumentFile } from './fileService';
 
 export function makeSafeId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 9);
@@ -269,6 +275,7 @@ export async function fetchWorkspaceData(workspaceId: string) {
     workflowInstances,
     signatureRequests,
     auditLogs,
+    notifications,
   ] = await Promise.all([
     loadCol<WorkspaceMember>('members', 50),
     loadCol<Folder>('folders', 100),
@@ -279,6 +286,22 @@ export async function fetchWorkspaceData(workspaceId: string) {
     loadCol<WorkflowInstance>('workflowInstances', 100),
     loadCol<SignatureRequest>('signatureRequests', 100),
     loadCol<AuditLog>('auditLogs', 120),
+    (async (): Promise<WorkspaceNotification[]> => {
+      const userId = auth.currentUser?.uid;
+      if (!userId) return [];
+      const path = `workspaces/${workspaceId}/notifications`;
+      try {
+        const snap = await getDocs(query(
+          collection(db, path),
+          where('workspaceId', '==', workspaceId),
+          where('recipientId', '==', userId),
+          limit(100)
+        ));
+        return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as WorkspaceNotification);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.LIST, path);
+      }
+    })(),
   ]);
 
   members.sort((a, b) => a.displayName.localeCompare(b.displayName));
@@ -290,6 +313,7 @@ export async function fetchWorkspaceData(workspaceId: string) {
   workflowInstances.sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt));
   signatureRequests.sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt));
   auditLogs.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+  notifications.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
 
   return {
     members,
@@ -301,7 +325,29 @@ export async function fetchWorkspaceData(workspaceId: string) {
     workflowInstances,
     signatureRequests,
     auditLogs,
+    notifications,
   };
+}
+
+export async function markWorkspaceNotificationRead(params: {
+  workspaceId: string;
+  notificationId: string;
+}): Promise<void> {
+  const path = `workspaces/${params.workspaceId}/notifications/${params.notificationId}`;
+  try {
+    await updateDoc(doc(db, path), { read: true });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function reindexWorkspaceDocuments(workspaceId: string): Promise<number> {
+  const call = httpsCallable<{ workspaceId: string }, { indexed: number }>(
+    functions,
+    'reindexWorkspaceDocuments'
+  );
+  const result = await call({ workspaceId });
+  return result.data.indexed;
 }
 
 export async function updateWorkspaceSettings(params: {
@@ -474,6 +520,7 @@ export async function createDocumentRecord(params: {
   status?: DocumentStatus;
   retentionUntil: string;
   sha256: string;
+  file?: Blob;
   ownerId: string;
   ownerName: string;
 }): Promise<string> {
@@ -484,8 +531,21 @@ export async function createDocumentRecord(params: {
     .filter(Boolean)
     .slice(0, SCHEMA_LIMITS.MAX_TAGS);
 
+  let storagePath: string | undefined;
+  const verId = makeSafeId('ver');
   try {
-    await setDoc(doc(db, path, docId), {
+    if (params.file) {
+      storagePath = await uploadDocumentFile({
+        workspaceId: params.workspaceId,
+        docId,
+        versionNumber: 1,
+        file: params.file,
+        fileName: params.fileName,
+      });
+    }
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, path, docId), {
       workspaceId: params.workspaceId,
       folderId: params.folderId,
       docTypeId: params.docTypeId,
@@ -506,14 +566,14 @@ export async function createDocumentRecord(params: {
       retentionUntil: clampStr(params.retentionUntil, 40, ''),
       signatureStatus: 'nao_requerida',
       sha256: clampStr(params.sha256, 128, '00000000'),
+      ...(storagePath ? { storagePath } : {}),
       ownerId: params.ownerId,
       ownerName: clampStr(params.ownerName, SCHEMA_LIMITS.MAX_NAME_LEN, 'Operador'),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
 
-    const verId = makeSafeId('ver');
-    await setDoc(doc(db, `${path}/${docId}/versions`, verId), {
+    batch.set(doc(db, `${path}/${docId}/versions`, verId), {
       workspaceId: params.workspaceId,
       docId,
       versionNumber: 1,
@@ -521,26 +581,37 @@ export async function createDocumentRecord(params: {
       fileName: clampStr(params.fileName, SCHEMA_LIMITS.MAX_TITLE_LEN, 'arquivo.pdf'),
       fileSize: Math.max(0, Math.round(params.fileSize)),
       sha256: clampStr(params.sha256, 128, '00000000'),
+      ...(storagePath ? { storagePath } : {}),
       authorId: params.ownerId,
       authorName: clampStr(params.ownerName, SCHEMA_LIMITS.MAX_NAME_LEN, 'Operador'),
       createdAt: serverTimestamp(),
     });
-
-    await logAudit({
-      workspaceId: params.workspaceId,
-      entityType: 'documento',
-      entityId: docId,
-      entityTitle: params.title,
-      action: 'DOCUMENTO_PUBLICADO',
-      details: `Versão 1 indexada (${params.docTypeName})`,
-      actorId: params.ownerId,
-      actorName: params.ownerName,
-    });
-
-    return docId;
+    await batch.commit();
   } catch (error) {
+    if (storagePath) {
+      try {
+        await deleteUnreferencedUpload(storagePath);
+      } catch (cleanupError) {
+        throw new AggregateError(
+          [error, cleanupError],
+          `Falha ao publicar o documento e remover o upload temporário em ${storagePath}.`
+        );
+      }
+    }
     handleFirestoreError(error, OperationType.CREATE, `${path}/${docId}`);
   }
+
+  await logAudit({
+    workspaceId: params.workspaceId,
+    entityType: 'documento',
+    entityId: docId,
+    entityTitle: params.title,
+    action: 'DOCUMENTO_PUBLICADO',
+    details: `Versão 1 indexada (${params.docTypeName})`,
+    actorId: params.ownerId,
+    actorName: params.ownerName,
+  });
+  return docId;
 }
 
 export async function checkoutDocument(params: {
@@ -584,6 +655,7 @@ export async function checkinDocumentVersion(params: {
   newMetadata: Record<string, string>;
   newTags: string[];
   newSha256: string;
+  newFile?: Blob;
   revisionNotes: string;
   incrementVersion: boolean;
   actorId: string;
@@ -592,9 +664,24 @@ export async function checkinDocumentVersion(params: {
   const path = `workspaces/${params.workspaceId}/documents/${params.docRecord.id}`;
   const nextVersion = params.incrementVersion ? params.docRecord.version + 1 : params.docRecord.version;
   const cleanTags = params.newTags.map((t) => clampStr(t, 40)).filter(Boolean).slice(0, SCHEMA_LIMITS.MAX_TAGS);
+  if (params.newFile && !params.incrementVersion) {
+    throw new Error('Um novo arquivo só pode ser enviado ao publicar uma nova versão.');
+  }
 
+  let uploadedPath: string | undefined;
   try {
-    await updateDoc(doc(db, path), {
+    const storagePath = params.newFile
+      ? (uploadedPath = await uploadDocumentFile({
+          workspaceId: params.workspaceId,
+          docId: params.docRecord.id,
+          versionNumber: nextVersion,
+          file: params.newFile,
+          fileName: params.newFileName,
+        }))
+      : params.docRecord.storagePath || '';
+
+    const batch = writeBatch(db);
+    batch.update(doc(db, path), {
       title: clampStr(params.newTitle, SCHEMA_LIMITS.MAX_TITLE_LEN, params.docRecord.title),
       fileName: clampStr(params.newFileName, SCHEMA_LIMITS.MAX_TITLE_LEN, params.docRecord.fileName),
       mimeType: clampStr(params.newMimeType, 100, params.docRecord.mimeType),
@@ -605,6 +692,7 @@ export async function checkinDocumentVersion(params: {
       tags: cleanTags,
       version: nextVersion,
       sha256: clampStr(params.newSha256, 128, params.docRecord.sha256),
+      storagePath,
       checkedOutBy: '',
       checkedOutByName: '',
       updatedAt: serverTimestamp(),
@@ -612,7 +700,7 @@ export async function checkinDocumentVersion(params: {
 
     if (params.incrementVersion) {
       const verId = makeSafeId('ver');
-      await setDoc(doc(db, `${path}/versions`, verId), {
+      batch.set(doc(db, `${path}/versions`, verId), {
         workspaceId: params.workspaceId,
         docId: params.docRecord.id,
         versionNumber: nextVersion,
@@ -620,27 +708,39 @@ export async function checkinDocumentVersion(params: {
         fileName: clampStr(params.newFileName, SCHEMA_LIMITS.MAX_TITLE_LEN, params.docRecord.fileName),
         fileSize: Math.max(0, Math.round(params.newFileSize)),
         sha256: clampStr(params.newSha256, 128, params.docRecord.sha256),
+        storagePath,
         authorId: params.actorId,
         authorName: clampStr(params.actorName, SCHEMA_LIMITS.MAX_NAME_LEN, 'Operador'),
         createdAt: serverTimestamp(),
       });
     }
-
-    await logAudit({
-      workspaceId: params.workspaceId,
-      entityType: 'documento',
-      entityId: params.docRecord.id,
-      entityTitle: params.newTitle,
-      action: params.incrementVersion ? 'CHECKIN_NOVA_VERSAO' : 'METADADOS_ATUALIZADOS',
-      details: params.incrementVersion
-        ? `Check-in realizado · Versão v${nextVersion}: ${params.revisionNotes}`
-        : 'Índices e metadados atualizados no GED',
-      actorId: params.actorId,
-      actorName: params.actorName,
-    });
+    await batch.commit();
   } catch (error) {
+    if (uploadedPath) {
+      try {
+        await deleteUnreferencedUpload(uploadedPath);
+      } catch (cleanupError) {
+        throw new AggregateError(
+          [error, cleanupError],
+          `Falha ao publicar a nova versão e remover o upload temporário em ${uploadedPath}.`
+        );
+      }
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+
+  await logAudit({
+    workspaceId: params.workspaceId,
+    entityType: 'documento',
+    entityId: params.docRecord.id,
+    entityTitle: params.newTitle,
+    action: params.incrementVersion ? 'CHECKIN_NOVA_VERSAO' : 'METADADOS_ATUALIZADOS',
+    details: params.incrementVersion
+      ? `Check-in realizado · Versão v${nextVersion}: ${params.revisionNotes}`
+      : 'Índices e metadados atualizados no GED',
+    actorId: params.actorId,
+    actorName: params.actorName,
+  });
 }
 
 export async function updateDocumentStatus(params: {
@@ -679,21 +779,15 @@ export async function deleteDocumentRecord(params: {
   actorId: string;
   actorName: string;
 }): Promise<void> {
-  const path = `workspaces/${params.workspaceId}/documents/${params.docId}`;
   try {
-    await deleteDoc(doc(db, path));
-    await logAudit({
-      workspaceId: params.workspaceId,
-      entityType: 'documento',
-      entityId: params.docId,
-      entityTitle: params.docTitle,
-      action: 'DOCUMENTO_EXCLUIDO',
-      details: 'Documento removido permanentemente do repositório',
-      actorId: params.actorId,
-      actorName: params.actorName,
-    });
+    const approve = httpsCallable(functions, 'approveRetentionExpunge');
+    await approve({ workspaceId: params.workspaceId, docId: params.docId });
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
+    throw new Error(
+      error instanceof Error
+        ? error.message
+        : 'Não foi possível aprovar e executar o expurgo do documento.'
+    );
   }
 }
 
@@ -844,6 +938,8 @@ export async function startWorkflowInstance(params: {
       timestamp: new Date().toISOString(),
     },
   ];
+  const startedAt = new Date();
+  const slaHours = Math.max(1, Math.min(720, firstStep.slaHours || 24));
 
   try {
     await setDoc(doc(db, path, id), {
@@ -857,9 +953,13 @@ export async function startWorkflowInstance(params: {
       currentStepIndex: 0,
       currentStepName: clampStr(firstStep.name, SCHEMA_LIMITS.MAX_NAME_LEN),
       currentAssigneeRole: firstStep.assigneeRole,
+      currentAssigneeId: firstStep.assigneeId || '',
+      stepStartedAt: Timestamp.fromDate(startedAt),
+      slaDueAt: Timestamp.fromDate(new Date(startedAt.getTime() + slaHours * 60 * 60 * 1000)),
+      slaEscalatedAt: null,
       status: 'em_andamento',
       priority: params.priority,
-      slaHours: Math.max(1, Math.min(720, firstStep.slaHours || 24)),
+      slaHours,
       history,
       requesterId: params.requesterId,
       requesterName: clampStr(params.requesterName, SCHEMA_LIMITS.MAX_NAME_LEN),
@@ -906,6 +1006,8 @@ export async function advanceWorkflowInstance(params: {
   let nextStepIndex = params.instance.currentStepIndex;
   let nextStepName = params.instance.currentStepName;
   let nextAssigneeRole = params.instance.currentAssigneeRole;
+  let nextAssigneeId = params.instance.currentAssigneeId || '';
+  let nextSlaHours = params.instance.slaHours;
 
   if (params.decision === 'reprovado') {
     nextStatus = 'reprovado';
@@ -915,12 +1017,16 @@ export async function advanceWorkflowInstance(params: {
     if (steps[0]) {
       nextStepName = steps[0].name;
       nextAssigneeRole = steps[0].assigneeRole;
+      nextAssigneeId = steps[0].assigneeId || '';
+      nextSlaHours = Math.max(1, Math.min(720, steps[0].slaHours || 24));
     }
   } else if (params.decision === 'aprovado') {
     if (nextIndex < steps.length) {
       nextStepIndex = nextIndex;
       nextStepName = steps[nextIndex].name;
       nextAssigneeRole = steps[nextIndex].assigneeRole;
+      nextAssigneeId = steps[nextIndex].assigneeId || '';
+      nextSlaHours = Math.max(1, Math.min(720, steps[nextIndex].slaHours || 24));
       nextStatus = 'em_andamento';
     } else {
       nextStatus = 'aprovado';
@@ -936,12 +1042,21 @@ export async function advanceWorkflowInstance(params: {
     timestamp: new Date().toISOString(),
   };
   const updatedHistory = [...params.instance.history, newEntry].slice(-SCHEMA_LIMITS.MAX_WORKFLOW_HISTORY);
+  const stepStartedAt = new Date();
+  const slaDueAt = nextStatus === 'em_andamento'
+    ? Timestamp.fromDate(new Date(stepStartedAt.getTime() + nextSlaHours * 60 * 60 * 1000))
+    : null;
 
   try {
     await updateDoc(doc(db, path), {
       currentStepIndex: nextStepIndex,
       currentStepName: clampStr(nextStepName, SCHEMA_LIMITS.MAX_NAME_LEN),
       currentAssigneeRole: nextAssigneeRole,
+      currentAssigneeId: nextAssigneeId,
+      stepStartedAt: Timestamp.fromDate(stepStartedAt),
+      slaDueAt,
+      slaEscalatedAt: null,
+      slaHours: nextSlaHours,
       status: nextStatus,
       history: updatedHistory,
       updatedAt: serverTimestamp(),

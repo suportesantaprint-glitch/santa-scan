@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Folder as FolderIcon,
   FolderPlus,
@@ -15,6 +15,7 @@ import {
   UserRole,
 } from '../types/santaScan';
 import { createFolder } from '../services/santaScanService';
+import { searchWorkspaceDocuments } from '../services/fileService';
 import { formatBytes, formatTimestamp } from '../utils/blobStore';
 import { CheckoutLockText, DocStatusText, SignatureStatusText } from './StatusLabel';
 
@@ -48,6 +49,11 @@ export const GedView: React.FC<GedViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<'all' | DocumentStatus>('all');
   const [docTypeFilter, setDocTypeFilter] = useState<string>('all');
   const [onlyCheckedOut, setOnlyCheckedOut] = useState(false);
+  const [searchPage, setSearchPage] = useState(1);
+  const [searchResults, setSearchResults] = useState<DocumentRecord[] | null>(null);
+  const [searchResultCount, setSearchResultCount] = useState(0);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchLoading, setSearchLoading] = useState(false);
 
   // Create folder modal
   const [showNewFolder, setShowNewFolder] = useState(false);
@@ -56,7 +62,7 @@ export const GedView: React.FC<GedViewProps> = ({
   const [folderRetentionId, setFolderRetentionId] = useState('');
   const [savingFolder, setSavingFolder] = useState(false);
 
-  const filteredDocs = useMemo(() => {
+  const localFilteredDocs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return documents.filter((doc) => {
       if (selectedFolderId !== 'all' && doc.folderId !== selectedFolderId) return false;
@@ -72,6 +78,45 @@ export const GedView: React.FC<GedViewProps> = ({
       return true;
     });
   }, [documents, selectedFolderId, statusFilter, docTypeFilter, onlyCheckedOut, searchQuery]);
+
+  useEffect(() => {
+    let active = true;
+    setSearchResults(null);
+    setSearchLoading(true);
+    setSearchError(null);
+    const timer = window.setTimeout(() => {
+      void searchWorkspaceDocuments({
+        workspaceId,
+        query: searchQuery,
+        page: searchPage,
+        perPage: 20,
+        status: statusFilter === 'all' ? undefined : statusFilter,
+        docTypeId: docTypeFilter === 'all' ? undefined : docTypeFilter,
+        folderId: selectedFolderId === 'all' ? undefined : selectedFolderId,
+        onlyCheckedOut,
+      })
+        .then((result) => {
+          if (!active) return;
+          setSearchResults(result.documents);
+          setSearchResultCount(result.found);
+        })
+        .catch((error: unknown) => {
+          if (!active) return;
+          setSearchResults(null);
+          setSearchError(error instanceof Error ? error.message : 'Busca central indisponível.');
+        })
+        .finally(() => {
+          if (active) setSearchLoading(false);
+        });
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [workspaceId, searchQuery, searchPage, statusFilter, docTypeFilter, selectedFolderId, onlyCheckedOut]);
+
+  const displayedDocs = searchResults ?? localFilteredDocs;
+  const displayedCount = searchResults ? searchResultCount : localFilteredDocs.length;
 
   const handleCreateFolder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -117,7 +162,10 @@ export const GedView: React.FC<GedViewProps> = ({
         <nav className="space-y-1">
           <button
             type="button"
-            onClick={() => setSelectedFolderId('all')}
+            onClick={() => {
+              setSelectedFolderId('all');
+              setSearchPage(1);
+            }}
             className={`w-full flex items-center justify-between px-3 py-2 text-xs rounded-lg transition-colors cursor-pointer ${
               selectedFolderId === 'all'
                 ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-semibold'
@@ -135,7 +183,10 @@ export const GedView: React.FC<GedViewProps> = ({
               <button
                 key={folder.id}
                 type="button"
-                onClick={() => setSelectedFolderId(folder.id)}
+                onClick={() => {
+                  setSelectedFolderId(folder.id);
+                  setSearchPage(1);
+                }}
                 className={`w-full flex items-center justify-between px-3 py-2 text-xs rounded-lg transition-colors cursor-pointer ${
                   active
                     ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-semibold'
@@ -162,7 +213,10 @@ export const GedView: React.FC<GedViewProps> = ({
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setSearchPage(1);
+                }}
                 placeholder="Busca Full-Text (OCR), CNPJ, protocolo, título ou metadados..."
                 className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
               />
@@ -180,7 +234,10 @@ export const GedView: React.FC<GedViewProps> = ({
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <select
               value={docTypeFilter}
-              onChange={(e) => setDocTypeFilter(e.target.value)}
+              onChange={(e) => {
+                setDocTypeFilter(e.target.value);
+                setSearchPage(1);
+              }}
               className="px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200"
             >
               <option value="all">Todos os Tipos Documentais</option>
@@ -193,7 +250,10 @@ export const GedView: React.FC<GedViewProps> = ({
 
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as 'all' | DocumentStatus)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as 'all' | DocumentStatus);
+                setSearchPage(1);
+              }}
               className="px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200"
             >
               <option value="all">Todos os Status</option>
@@ -202,12 +262,16 @@ export const GedView: React.FC<GedViewProps> = ({
               <option value="aprovado">Aprovado</option>
               <option value="assinado">Assinado</option>
               <option value="arquivado">Arquivado</option>
+              <option value="expurgo_pendente">Expurgo pendente</option>
               <option value="expurgo">Para Expurgo</option>
             </select>
 
             <button
               type="button"
-              onClick={() => setOnlyCheckedOut((prev) => !prev)}
+              onClick={() => {
+                setOnlyCheckedOut((prev) => !prev);
+                setSearchPage(1);
+              }}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
                 onlyCheckedOut
                   ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300'
@@ -219,14 +283,23 @@ export const GedView: React.FC<GedViewProps> = ({
             </button>
 
             <span className="ml-auto text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              {filteredDocs.length} documento(s)
+              {displayedCount} documento(s)
             </span>
           </div>
+          {searchError && (
+            <p className="text-xs text-amber-700 dark:text-amber-300" role="status">
+              Busca central indisponível ({searchError}). Exibindo apenas os documentos já carregados.
+            </p>
+          )}
         </div>
 
         {/* Data Table */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-          {filteredDocs.length === 0 ? (
+          {searchLoading && searchResults === null ? (
+            <div className="p-10 text-center text-xs text-slate-500 dark:text-slate-400">
+              Pesquisando no índice central...
+            </div>
+          ) : displayedDocs.length === 0 ? (
             <div className="p-10 text-center space-y-3">
               <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
                 Nenhum documento encontrado com os filtros atuais
@@ -249,7 +322,7 @@ export const GedView: React.FC<GedViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
-                  {filteredDocs.map((doc) => {
+                  {displayedDocs.map((doc) => {
                     const metaEntries = Object.entries(doc.metadata || {}).slice(0, 2);
                     return (
                       <tr
@@ -299,6 +372,31 @@ export const GedView: React.FC<GedViewProps> = ({
                   })}
                 </tbody>
               </table>
+            </div>
+          )}
+          {searchResults && searchResultCount > 20 && (
+            <div className="flex items-center justify-between border-t border-slate-200 dark:border-slate-800 px-4 py-3">
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Página {searchPage} de {Math.ceil(searchResultCount / 20)}
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={searchPage <= 1 || searchLoading}
+                  onClick={() => setSearchPage((page) => Math.max(1, page - 1))}
+                  className="px-3 py-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded disabled:opacity-40"
+                >
+                  Anterior
+                </button>
+                <button
+                  type="button"
+                  disabled={searchPage >= Math.ceil(searchResultCount / 20) || searchLoading}
+                  onClick={() => setSearchPage((page) => page + 1)}
+                  className="px-3 py-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded disabled:opacity-40"
+                >
+                  Próxima
+                </button>
+              </div>
             </div>
           )}
         </div>

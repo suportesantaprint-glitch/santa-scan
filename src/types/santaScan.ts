@@ -7,6 +7,7 @@ export type DocumentStatus =
   | 'aprovado'
   | 'assinado'
   | 'arquivado'
+  | 'expurgo_pendente'
   | 'expurgo';
 
 export type SignatureStatus = 'nao_requerida' | 'pendente' | 'assinado';
@@ -151,6 +152,7 @@ export interface DocumentRecord {
   retentionUntil: string;
   signatureStatus: SignatureStatus;
   sha256: string;
+  storagePath?: string;
   ownerId: string;
   ownerName: string;
   createdAt?: unknown;
@@ -166,6 +168,7 @@ export interface DocumentVersion {
   fileName: string;
   fileSize: number;
   sha256: string;
+  storagePath?: string;
   authorId: string;
   authorName: string;
   createdAt?: unknown;
@@ -185,6 +188,7 @@ export interface WorkflowStep {
   order: number;
   name: string;
   assigneeRole: UserRole;
+  assigneeId?: string;
   slaHours: number;
   requireComment: boolean;
 }
@@ -224,6 +228,10 @@ export interface WorkflowInstance {
   currentStepIndex: number;
   currentStepName: string;
   currentAssigneeRole: UserRole;
+  currentAssigneeId?: string;
+  stepStartedAt?: unknown;
+  slaDueAt?: unknown;
+  slaEscalatedAt?: unknown;
   status: WorkflowStatus;
   priority: PriorityLevel;
   slaHours: number;
@@ -271,6 +279,18 @@ export interface AuditLog {
   details: string;
   actorId: string;
   actorName: string;
+  createdAt?: unknown;
+}
+
+export interface WorkspaceNotification {
+  id: string;
+  workspaceId: string;
+  recipientId: string;
+  kind: 'task_assigned' | 'sla_overdue' | 'retention_due';
+  title: string;
+  message: string;
+  entityId: string;
+  read: boolean;
   createdAt?: unknown;
 }
 

@@ -17,10 +17,13 @@ import {
   WorkflowInstance,
   WorkflowStatus,
   WorkflowStep,
+  WorkspaceMember,
+  WorkspaceNotification,
 } from '../types/santaScan';
 import {
   advanceWorkflowInstance,
   createWorkflowDefinition,
+  markWorkspaceNotificationRead,
   startWorkflowInstance,
 } from '../services/santaScanService';
 import { formatTimestamp } from '../utils/blobStore';
@@ -34,6 +37,10 @@ interface BpmViewProps {
   docTypes: DocumentType[];
   currentUserId: string;
   currentUserName: string;
+  currentUserRole: UserRole;
+  isAdmin: boolean;
+  members: WorkspaceMember[];
+  notifications: WorkspaceNotification[];
   onRefresh: () => Promise<void>;
   onSelectDocument: (doc: DocumentRecord) => void;
 }
@@ -46,6 +53,10 @@ export const BpmView: React.FC<BpmViewProps> = ({
   docTypes,
   currentUserId,
   currentUserName,
+  currentUserRole,
+  isAdmin,
+  members,
+  notifications,
   onRefresh,
   onSelectDocument,
 }) => {
@@ -56,6 +67,7 @@ export const BpmView: React.FC<BpmViewProps> = ({
   );
   const [decisionComment, setDecisionComment] = useState('');
   const [busy, setBusy] = useState(false);
+  const [notificationError, setNotificationError] = useState<string | null>(null);
 
   // Start Process modal
   const [showStartModal, setShowStartModal] = useState(false);
@@ -75,7 +87,12 @@ export const BpmView: React.FC<BpmViewProps> = ({
   ]);
 
   const filteredInstances = instances.filter((i) =>
-    statusFilter === 'all' ? true : i.status === statusFilter
+    (statusFilter === 'all' || i.status === statusFilter) &&
+    (i.status !== 'em_andamento' ||
+      isAdmin ||
+      (i.currentAssigneeId
+        ? i.currentAssigneeId === currentUserId
+        : i.currentAssigneeRole === currentUserRole))
   );
 
   const selectedInstance =
@@ -84,6 +101,12 @@ export const BpmView: React.FC<BpmViewProps> = ({
     null;
 
   const selectedTemplate = workflows.find((w) => w.id === selectedInstance?.workflowId);
+  const canDecide = Boolean(selectedInstance) && (
+    isAdmin ||
+    (selectedInstance?.currentAssigneeId
+      ? selectedInstance.currentAssigneeId === currentUserId
+      : selectedInstance?.currentAssigneeRole === currentUserRole)
+  );
 
   const handleDecision = async (decision: 'aprovado' | 'reprovado' | 'devolvido') => {
     if (!selectedInstance) return;
@@ -160,6 +183,16 @@ export const BpmView: React.FC<BpmViewProps> = ({
     }
   };
 
+  const handleMarkNotificationRead = async (notificationId: string) => {
+    setNotificationError(null);
+    try {
+      await markWorkspaceNotificationRead({ workspaceId, notificationId });
+      await onRefresh();
+    } catch (error) {
+      setNotificationError(error instanceof Error ? error.message : 'Falha ao atualizar a notificação.');
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Sub-navigation bar */}
@@ -188,6 +221,37 @@ export const BpmView: React.FC<BpmViewProps> = ({
             Modelador de Fluxos ({workflows.length})
           </button>
         </div>
+
+        {notifications.some((notification) => !notification.read) && (
+          <section
+            aria-label="Notificações de tarefas e prazos"
+            className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-xl p-4 space-y-2"
+          >
+            <h3 className="text-xs font-semibold text-amber-900 dark:text-amber-200">
+              Avisos de tarefas e prazos
+            </h3>
+            {notifications.filter((notification) => !notification.read).slice(0, 5).map((notification) => (
+              <div key={notification.id} className="flex items-start justify-between gap-3 text-xs">
+                <div>
+                  <p className="font-medium text-slate-900 dark:text-white">{notification.title}</p>
+                  <p className="text-slate-600 dark:text-slate-300">{notification.message}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleMarkNotificationRead(notification.id)}
+                  className="shrink-0 text-amber-800 dark:text-amber-200 underline"
+                >
+                  Marcar como lido
+                </button>
+              </div>
+            ))}
+          </section>
+        )}
+        {notificationError && (
+          <p role="alert" className="text-xs text-red-700 dark:text-red-300">
+            {notificationError}
+          </p>
+        )}
 
         <button
           type="button"
@@ -282,6 +346,12 @@ export const BpmView: React.FC<BpmViewProps> = ({
                       <span aria-hidden="true">·</span>
                       <span className="tabular-nums">SLA {selectedInstance.slaHours}h</span>
                     </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                      Responsável: {members.find((member) => member.userId === selectedInstance.currentAssigneeId)?.displayName || selectedInstance.currentAssigneeRole}
+                      {selectedInstance.slaDueAt
+                        ? ` · Prazo: ${formatTimestamp(selectedInstance.slaDueAt)}`
+                        : ''}
+                    </p>
                     <h3 className="text-lg font-display font-bold text-slate-900 dark:text-white mt-1">
                       {selectedInstance.workflowName}
                     </h3>
@@ -329,6 +399,9 @@ export const BpmView: React.FC<BpmViewProps> = ({
                             </div>
                             <div className="text-slate-500 dark:text-slate-400 mt-0.5">
                               Perfil: {step.assigneeRole} · SLA {step.slaHours}h
+                              {step.assigneeId
+                                ? ` · ${members.find((member) => member.userId === step.assigneeId)?.displayName || 'Responsável definido'}`
+                                : ''}
                             </div>
                           </div>
                         );
@@ -346,6 +419,7 @@ export const BpmView: React.FC<BpmViewProps> = ({
                     </h4>
                     <textarea
                       rows={3}
+                      disabled={!canDecide}
                       value={decisionComment}
                       onChange={(e) => setDecisionComment(e.target.value)}
                       placeholder="Descreva seu parecer técnico, conferência ou justificativa..."
@@ -354,7 +428,7 @@ export const BpmView: React.FC<BpmViewProps> = ({
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={busy || !canDecide}
                         onClick={() => handleDecision('aprovado')}
                         className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors cursor-pointer"
                       >
@@ -363,7 +437,7 @@ export const BpmView: React.FC<BpmViewProps> = ({
                       </button>
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={busy || !canDecide}
                         onClick={() => handleDecision('devolvido')}
                         className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-100 dark:bg-amber-900/50 hover:bg-amber-200 rounded-lg transition-colors cursor-pointer"
                       >
@@ -372,7 +446,7 @@ export const BpmView: React.FC<BpmViewProps> = ({
                       </button>
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={busy || !canDecide}
                         onClick={() => handleDecision('reprovado')}
                         className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-red-700 dark:text-red-200 bg-red-100 dark:bg-red-900/50 hover:bg-red-200 rounded-lg transition-colors cursor-pointer"
                       >
@@ -380,6 +454,11 @@ export const BpmView: React.FC<BpmViewProps> = ({
                         Reprovar
                       </button>
                     </div>
+                    {!canDecide && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Esta etapa está atribuída a outro responsável ou perfil.
+                      </p>
+                    )}
                   </div>
                 )}
 
@@ -561,23 +640,50 @@ export const BpmView: React.FC<BpmViewProps> = ({
                           prev.map((s, i) => (i === idx ? { ...s, name: e.target.value } : s))
                         )
                       }
-                      className="col-span-5 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-slate-900 dark:text-white"
+                      className="col-span-4 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-slate-900 dark:text-white"
                     />
                     <select
                       value={step.assigneeRole}
                       onChange={(e) =>
                         setSteps((prev) =>
-                          prev.map((s, i) =>
-                            i === idx ? { ...s, assigneeRole: e.target.value as UserRole } : s
-                          )
+                          prev.map((s, i) => {
+                            if (i !== idx) return s;
+                            const assigneeRole = e.target.value as UserRole;
+                            const assignee = members.find((member) => member.userId === s.assigneeId);
+                            return {
+                              ...s,
+                              assigneeRole,
+                              assigneeId: assignee?.role === assigneeRole ? s.assigneeId : '',
+                            };
+                          })
                         )
                       }
-                      className="col-span-3 px-2 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-slate-900 dark:text-white"
+                      className="col-span-2 px-2 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-slate-900 dark:text-white"
                     >
                       <option value="operador">Operador</option>
                       <option value="gestor">Gestor</option>
                       <option value="admin">Admin</option>
                       <option value="auditor">Auditor</option>
+                    </select>
+                    <select
+                      value={step.assigneeId || ''}
+                      onChange={(e) =>
+                        setSteps((prev) =>
+                          prev.map((s, i) =>
+                            i === idx ? { ...s, assigneeId: e.target.value } : s
+                          )
+                        )
+                      }
+                      className="col-span-3 px-2 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-slate-900 dark:text-white"
+                    >
+                      <option value="">Qualquer pessoa do perfil</option>
+                      {members
+                        .filter((member) => member.status === 'ativo' && member.role === step.assigneeRole)
+                        .map((member) => (
+                          <option key={member.userId} value={member.userId}>
+                            {member.displayName}
+                          </option>
+                        ))}
                     </select>
                     <input
                       type="number"
@@ -591,7 +697,7 @@ export const BpmView: React.FC<BpmViewProps> = ({
                           )
                         )
                       }
-                      className="col-span-3 px-2 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-slate-900 dark:text-white"
+                      className="col-span-2 px-2 py-1.5 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-slate-900 dark:text-white"
                     />
                     <button
                       type="button"

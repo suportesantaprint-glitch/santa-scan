@@ -31,6 +31,7 @@ import {
   WorkflowInstance,
   Workspace,
   WorkspaceMember,
+  WorkspaceNotification,
 } from './types/santaScan';
 import {
   ensureUserAndWorkspaceBootstrap,
@@ -70,9 +71,11 @@ function SantaScanWorkspace() {
   const [workflowInstances, setWorkflowInstances] = useState<WorkflowInstance[]>([]);
   const [signatureRequests, setSignatureRequests] = useState<SignatureRequest[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [notifications, setNotifications] = useState<WorkspaceNotification[]>([]);
 
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
+  const [selectedDocOverride, setSelectedDocOverride] = useState<DocumentRecord | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     return typeof window !== 'undefined' && localStorage.getItem('santa_scan_theme') === 'dark';
@@ -102,6 +105,7 @@ function SantaScanWorkspace() {
       setWorkflowInstances(data.workflowInstances);
       setSignatureRequests(data.signatureRequests);
       setAuditLogs(data.auditLogs);
+      setNotifications(data.notifications);
     } finally {
       setLoadingData(false);
     }
@@ -203,7 +207,13 @@ function SantaScanWorkspace() {
   const isAdmin =
     currentMember?.role === 'admin' || profile.role === 'admin' || workspace.ownerId === firebaseUser.uid;
 
-  const selectedDoc = documents.find((d) => d.id === selectedDocId) || null;
+  const selectedDoc =
+    documents.find((d) => d.id === selectedDocId) ||
+    (selectedDocOverride?.id === selectedDocId ? selectedDocOverride : null);
+  const handleSelectDocument = (doc: DocumentRecord) => {
+    setSelectedDocId(doc.id);
+    setSelectedDocOverride(doc);
+  };
 
   const navItems: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ className?: string }>; badge?: number }> = [
     { id: 'dashboard', label: 'Painel Executivo', icon: LayoutDashboard },
@@ -397,7 +407,7 @@ function SantaScanWorkspace() {
                   seeding={seeding}
                   onSeedWorkspace={handleSeedWorkspace}
                   onNavigate={setActiveTab}
-                  onSelectDocument={(doc) => setSelectedDocId(doc.id)}
+                  onSelectDocument={handleSelectDocument}
                 />
               )}
 
@@ -410,7 +420,7 @@ function SantaScanWorkspace() {
                   retentionPolicies={retentionPolicies}
                   currentUserId={firebaseUser.uid}
                   currentUserName={profile.displayName}
-                  onSelectDocument={(doc) => setSelectedDocId(doc.id)}
+                  onSelectDocument={handleSelectDocument}
                   onGoToCapture={() => setActiveTab('capture')}
                   onRefresh={() => loadAllWorkspaceData(workspace.id)}
                 />
@@ -438,8 +448,12 @@ function SantaScanWorkspace() {
                   docTypes={docTypes}
                   currentUserId={firebaseUser.uid}
                   currentUserName={profile.displayName}
+                  currentUserRole={currentMember?.role || profile.role}
+                  isAdmin={isAdmin}
+                  members={members}
+                  notifications={notifications}
                   onRefresh={() => loadAllWorkspaceData(workspace.id)}
-                  onSelectDocument={(doc) => setSelectedDocId(doc.id)}
+                  onSelectDocument={handleSelectDocument}
                 />
               )}
 
@@ -452,7 +466,7 @@ function SantaScanWorkspace() {
                   currentUserName={profile.displayName}
                   currentUserEmail={firebaseUser.email || 'usuario@santascan.local'}
                   onRefresh={() => loadAllWorkspaceData(workspace.id)}
-                  onSelectDocument={(doc) => setSelectedDocId(doc.id)}
+                  onSelectDocument={handleSelectDocument}
                 />
               )}
 
@@ -462,6 +476,7 @@ function SantaScanWorkspace() {
                   docTypes={docTypes}
                   retentionPolicies={retentionPolicies}
                   members={members}
+                  documents={documents}
                   auditLogs={auditLogs}
                   currentUserId={firebaseUser.uid}
                   currentUserName={profile.displayName}
