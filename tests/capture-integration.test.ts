@@ -175,3 +175,38 @@ test('embedded devices require administrator enrollment and device-bound credent
   assert.equal((await sendDevice(pending)).status, 403);
   assert.equal((await fetch(endpoint + '/' + device.id + '/sessions', { method: 'POST', headers: auth(operator) })).status, 404);
 });
+
+
+test('GED acknowledgements are authenticated, immutable, idempotent and version-specific', async () => {
+  const admin = await createUser('receipt_admin', 'admin');
+  const ref = db.doc('workspaces/' + workspace + '/documents/receipt_test');
+  const hash = 'a'.repeat(64);
+  await ref.set({ workspaceId: workspace, version: 1, sha256: hash, status: 'indexado' });
+  const endpoint = base + '/api/ged/' + workspace + '/documents/receipt_test/reading-receipts';
+  const post = (token: string, version = 1, sha256 = hash, confirmed = true) => fetch(endpoint, {
+    method: 'POST', headers: { ...auth(token), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ version, sha256, confirmed, uid: 'forged_user' }),
+  });
+  assert.equal((await fetch(endpoint)).status, 401);
+  assert.equal((await post(operator, 1, hash, false)).status, 400);
+  assert.equal((await post(operator, 2)).status, 409);
+  assert.equal((await post(operator)).status, 201);
+  assert.equal((await post(operator)).status, 200);
+  const self = await (await fetch(endpoint, { headers: auth(operator) })).json();
+  assert.equal(self.own.uid, 'test_operator');
+  assert.equal(self.canReport, false);
+  assert.deepEqual(self.receipts, []);
+  assert.ok(self.own.acknowledgedAt);
+  const outsider = await (await fetch(endpoint, { headers: auth(other) })).json();
+  assert.equal(outsider.own, null);
+  const manager = await (await fetch(endpoint, { headers: auth(admin) })).json();
+  assert.equal(manager.receipts.length, 1);
+  assert.equal(manager.receipts[0].uid, 'test_operator');
+  await ref.update({ version: 2, sha256: 'b'.repeat(64) });
+  assert.equal((await post(operator)).status, 409);
+  assert.equal((await (await fetch(endpoint, { headers: auth(operator) })).json()).own, null);
+  assert.equal((await post(operator, 2, 'b'.repeat(64))).status, 201);
+  await ref.update({ status: 'expurgo_pendente' });
+  assert.equal((await post(other, 2, 'b'.repeat(64))).status, 409);
+  assert.equal((await ref.collection('readingReceipts').get()).size, 2);
+});

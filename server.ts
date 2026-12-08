@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { applicationDefault, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import multer from 'multer';
 import { randomUUID, randomBytes, createHash, timingSafeEqual } from 'node:crypto';
@@ -381,6 +381,89 @@ export function createApiApp() {
       }
     }
   );
+
+  // Explicit acknowledgements, not proof of comprehension or a digital signature.
+  app.get('/api/ged/:workspaceId/documents/:docId/reading-receipts', async (req, res) => {
+    const { workspaceId, docId } = req.params;
+    res.set('Cache-Control', 'no-store');
+    if (!SAFE_ID.test(workspaceId) || !SAFE_ID.test(docId)) {
+      res.status(400).json({ error: 'Documento inválido.' }); return;
+    }
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
+    try {
+      const db = getWorkspaceDb();
+      const ref = db.doc(`workspaces/${workspaceId}/documents/${docId}`);
+      const document = await ref.get();
+      if (!document.exists || document.get('workspaceId') !== workspaceId) {
+        res.status(404).json({ error: 'Documento não encontrado.' }); return;
+      }
+      const version = Number(document.get('version'));
+      const sha256 = document.get('sha256');
+      if (!Number.isSafeInteger(version) || version < 1 || version > 999 || typeof sha256 !== 'string' || !/^[a-fA-F0-9]{64}$/.test(sha256)) {
+        res.status(409).json({ error: 'Versão sem hash de integridade válido.' }); return;
+      }
+      const receipts = ref.collection('readingReceipts');
+      const key = createHash('sha256').update(JSON.stringify([actor.uid, version, sha256.toLowerCase()])).digest('hex');
+      const own = await receipts.doc(key).get();
+      const canReport = ['admin', 'gestor'].includes(actor.role);
+      const report = canReport ? await receipts.where('versionKey', '==', version + ':' + sha256.toLowerCase()).limit(101).get() : null;
+      const serialize = (data: FirebaseFirestore.DocumentData) => ({
+        uid: data.uid, name: data.name, version: data.version, sha256: data.sha256,
+        acknowledgedAt: data.acknowledgedAt?.toDate?.().toISOString() || null,
+      });
+      res.json({ version, sha256, own: own.exists ? serialize(own.data()!) : null,
+        canReport, receipts: report ? report.docs.slice(0, 100).map(d => serialize(d.data())) : [],
+        truncated: (report?.size || 0) > 100 });
+    } catch { res.status(503).json({ error: 'Não foi possível consultar confirmações de leitura.' }); }
+  });
+
+  app.post('/api/ged/:workspaceId/documents/:docId/reading-receipts', async (req, res, next) => {
+    const { workspaceId, docId } = req.params;
+    res.set('Cache-Control', 'no-store');
+    if (!SAFE_ID.test(workspaceId) || !SAFE_ID.test(docId)) {
+      res.status(400).json({ error: 'Documento inválido.' }); return;
+    }
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
+    res.locals.reader = actor;
+    next();
+  }, express.json({ limit: '2kb' }), async (req, res) => {
+    const { workspaceId, docId } = req.params;
+    const { version, sha256, confirmed } = req.body || {};
+    const actor = res.locals.reader as { uid: string; role: string };
+    if (confirmed !== true || !Number.isSafeInteger(version) || version < 1 || version > 999 ||
+        typeof sha256 !== 'string' || !/^[a-fA-F0-9]{64}$/.test(sha256)) {
+      res.status(400).json({ error: 'Confirmação explícita e versão válida são obrigatórias.' }); return;
+    }
+    try {
+      const db = getWorkspaceDb();
+      const ref = db.doc(`workspaces/${workspaceId}/documents/${docId}`);
+      const normalized = sha256.toLowerCase();
+      const receipt = ref.collection('readingReceipts').doc(createHash('sha256').update(JSON.stringify([actor.uid, version, normalized])).digest('hex'));
+      const result = await db.runTransaction(async tx => {
+        const [document, member, workspace, existing] = await Promise.all([
+          tx.get(ref), tx.get(db.doc(`workspaces/${workspaceId}/members/${actor.uid}`)),
+          tx.get(db.doc(`workspaces/${workspaceId}`)), tx.get(receipt),
+        ]);
+        if (!workspace.exists || (workspace.get('ownerId') !== actor.uid && member.get('status') !== 'ativo')) return 403;
+        if (!document.exists || document.get('workspaceId') !== workspaceId) return 404;
+        if (Number(document.get('version')) !== version || String(document.get('sha256')).toLowerCase() !== normalized ||
+            ['expurgo', 'expurgo_pendente'].includes(document.get('status'))) return 409;
+        if (existing.exists) return 200;
+        tx.create(receipt, {
+          uid: actor.uid, name: String(member.get('displayName') || actor.uid).slice(0, 120),
+          version, sha256: normalized, versionKey: version + ':' + normalized,
+          acknowledgedAt: FieldValue.serverTimestamp(),
+        });
+        return 201;
+      });
+      if (result === 403 || result === 404 || result === 409) {
+        res.status(result).json({ error: 'Documento indisponível ou versão alterada; atualize a visualização.' }); return;
+      }
+      res.status(result).json({ acknowledged: true });
+    } catch { res.status(503).json({ error: 'Não foi possível registrar confirmação.' }); }
+  });
 
   app.get('/api/files/:workspaceId/:docId/:versionNumber', async (req, res) => {
     const { workspaceId, docId } = req.params;
