@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
+  <defs>
+    <linearGradient id="sp_bg" x1="2" y1="2" x2="38" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#016293"/>
+      <stop offset="100%" stop-color="#017DB9"/>
+    </linearGradient>
+    <linearGradient id="sp_beam" x1="7" y1="20" x2="33" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#03ADFF" stop-opacity="0.2"/>
+      <stop offset="50%" stop-color="#7DD3FC" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#03ADFF" stop-opacity="0.2"/>
+    </linearGradient>
+  </defs>
+  <rect width="40" height="40" rx="10" fill="url(#sp_bg)"/>
+  <path d="M13 9.5h9.5L28 15v14.5a1.5 1.5 0 0 1-1.5 1.5h-13.5a1.5 1.5 0 0 1-1.5-1.5V11a1.5 1.5 0 0 1 1.5-1.5Z" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M22.5 9.5V15H28" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M15.5 15.5h4M15.5 24.5h9M15.5 27.5h6" stroke="#BAE6FD" stroke-width="1.7" stroke-linecap="round"/>
+  <rect x="7.5" y="19" width="25" height="2.2" rx="1.1" fill="url(#sp_beam)"/>
+</svg>
