@@ -1,0 +1,40 @@
+name: Santa Embedded Java core
+on:
+  pull_request:
+    paths:
+      - 'embedded/**'
+      - '.github/workflows/embedded.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'embedded/**'
+      - '.github/workflows/embedded.yml'
+permissions:
+  contents: read
+jobs:
+  java-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile portable Java 8 core
+        run: |
+          mkdir -p embedded/java/build/classes
+          find embedded/java/src -name '*.java' > embedded/java/build/sources.txt
+          javac --release 8 -Xlint:all -Werror -d embedded/java/build/classes @embedded/java/build/sources.txt
+      - name: Run adapter contract tests
+        run: java -cp embedded/java/build/classes br.com.santaprint.embedded.CaptureClientTest
+      - name: Package core library (not a HyPAS application)
+        run: |
+          mkdir -p embedded/java/build/library
+          javac --release 8 -Xlint:all -Werror -d embedded/java/build/library $(find embedded/java/src/main -name '*.java')
+          jar --create --file embedded/java/build/santa-embedded-core.jar -C embedded/java/build/library .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: santa-embedded-java-core
+          path: embedded/java/build/santa-embedded-core.jar
+          if-no-files-found: error
