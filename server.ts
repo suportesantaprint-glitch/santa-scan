@@ -364,6 +364,17 @@ export function createApiApp() {
         res.status(403).json({ error: 'Seu perfil não pode enviar arquivos ao workspace.' });
         return;
       }
+      try {
+        const record = await getWorkspaceDb().doc(`workspaces/${workspaceId}/documents/${docId}`).get();
+        const targetFolder = req.get('x-folder-id') || '';
+        if (!await canAccessFolder(workspaceId, targetFolder, actor.role) ||
+            (record.exists && (record.get('workspaceId') !== workspaceId || record.get('folderId') !== targetFolder ||
+              versionNumber !== Number(record.get('version')) + 1 ||
+              (record.get('checkedOutBy') && record.get('checkedOutBy') !== actor.uid && actor.role !== 'admin'))) ||
+            (!record.exists && versionNumber !== 1)) {
+          res.status(403).json({ error: 'Destino ou versão não autorizada.' }); return;
+        }
+      } catch { res.status(503).json({ error: 'Não foi possível validar destino do arquivo.' }); return; }
       res.locals.actor = actor;
       next();
     },
@@ -425,6 +436,46 @@ export function createApiApp() {
           createdAt: doc.get('createdAt')?.toDate?.().toISOString() || null })),
       });
     } catch { res.status(503).json({ error: 'Não foi possível consultar o repositório autorizado.' }); }
+  });
+
+  // Filter related modules at the server; never let hidden document metadata escape via another screen.
+  app.get('/api/ged/:workspaceId/related', async (req, res) => {
+    const { workspaceId } = req.params;
+    res.set('Cache-Control', 'no-store');
+    if (!SAFE_ID.test(workspaceId)) { res.status(400).json({ error: 'Workspace inválido.' }); return; }
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
+    try {
+      const db = getWorkspaceDb();
+      const root = db.collection('workspaces').doc(workspaceId);
+      const folders = new Set((await listAccessibleFolders(workspaceId, actor.role)).map(d => d.id));
+      const [processes, signatures, notifications, audit] = await Promise.all([
+        root.collection('workflowInstances').where('workspaceId', '==', workspaceId).limit(100).get(),
+        root.collection('signatureRequests').where('workspaceId', '==', workspaceId).limit(100).get(),
+        root.collection('notifications').where('recipientId', '==', actor.uid).limit(100).get(),
+        actor.role === 'admin' ? root.collection('auditLogs').where('workspaceId', '==', workspaceId).limit(120).get() : Promise.resolve(null),
+      ]);
+      const valid = (id: unknown): id is string => typeof id === 'string' && SAFE_ID.test(id);
+      const noticeInstances = [...new Set(notifications.docs.filter(d => ['task_assigned','sla_overdue'].includes(d.get('kind'))).map(d => d.get('entityId')).filter(valid))];
+      const instances = noticeInstances.length ? await db.getAll(...noticeInstances.map(id => root.collection('workflowInstances').doc(id))) : [];
+      const byInstance = new Map([...processes.docs, ...instances].filter(d => d.exists && d.get('workspaceId') === workspaceId).map(d => [d.id, d.get('docId')]));
+      const docIds = [...new Set([...processes.docs.map(d => d.get('docId')), ...signatures.docs.map(d => d.get('docId')),
+        ...byInstance.values(), ...notifications.docs.filter(d => d.get('kind') === 'retention_due').map(d => d.get('entityId'))].filter(valid))];
+      const documents = docIds.length ? await db.getAll(...docIds.map(id => root.collection('documents').doc(id))) : [];
+      const allowed = new Set(documents.filter(d => d.exists && d.get('workspaceId') === workspaceId && folders.has(d.get('folderId'))).map(d => d.id));
+      const row = (d: FirebaseFirestore.DocumentSnapshot) => {
+        const data = d.data() || {};
+        return { ...Object.fromEntries(Object.entries(data).map(([key, value]) => [key, value?.toDate instanceof Function ? value.toDate().toISOString() : value])), id: d.id };
+      };
+      res.json({
+        workflowInstances: processes.docs.filter(d => allowed.has(d.get('docId'))).map(row),
+        signatureRequests: signatures.docs.filter(d => allowed.has(d.get('docId'))).map(row),
+        notifications: notifications.docs.filter(d => d.get('workspaceId') === workspaceId &&
+          (d.get('kind') === 'retention_due' ? allowed.has(d.get('entityId')) :
+            ['task_assigned','sla_overdue'].includes(d.get('kind')) && allowed.has(byInstance.get(d.get('entityId'))))).map(row),
+        auditLogs: audit?.docs.map(row) || [],
+      });
+    } catch { res.status(503).json({ error: 'Não foi possível consultar módulos vinculados.' }); }
   });
 
   app.get('/api/ged/:workspaceId/documents/:docId/reading-receipts', async (req, res) => {

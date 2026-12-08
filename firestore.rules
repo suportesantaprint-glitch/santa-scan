@@ -607,11 +607,12 @@ service cloud.firestore {
 
       // BPM Running Process Instances
       match /workflowInstances/{instanceId} {
-        allow get: if isValidId(workspaceId) && isValidId(instanceId) && isWorkspaceMember(workspaceId);
-        allow list: if isVerified() && resource.data.workspaceId == workspaceId && isWorkspaceMember(workspaceId);
+        allow get: if isValidId(workspaceId) && isValidId(instanceId) && documentAccess(workspaceId, resource.data.docId);
+        allow list: if false;
         allow create: if isValidId(workspaceId) && isValidId(instanceId) &&
           isVerified() &&
           isValidWorkflowInstance(incoming(), workspaceId) &&
+          documentAccess(workspaceId, incoming().docId) &&
           incoming().requesterId == request.auth.uid &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
@@ -625,6 +626,7 @@ service cloud.firestore {
           incoming().workspaceId == existing().workspaceId &&
           incoming().workflowId == existing().workflowId &&
           incoming().docId == existing().docId &&
+          documentAccess(workspaceId, existing().docId) &&
           incoming().requesterId == existing().requesterId &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
@@ -656,11 +658,12 @@ service cloud.firestore {
 
       // Electronic & Digital Signatures (Santa Sign)
       match /signatureRequests/{sigId} {
-        allow get: if isValidId(workspaceId) && isValidId(sigId) && isWorkspaceMember(workspaceId);
-        allow list: if isVerified() && resource.data.workspaceId == workspaceId && isWorkspaceMember(workspaceId);
+        allow get: if isValidId(workspaceId) && isValidId(sigId) && documentAccess(workspaceId, resource.data.docId);
+        allow list: if false;
         allow create: if isValidId(workspaceId) && isValidId(sigId) &&
           isVerified() &&
           isValidSignatureRequest(incoming(), workspaceId) &&
+          documentAccess(workspaceId, incoming().docId) &&
           incoming().requesterId == request.auth.uid &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
@@ -669,6 +672,7 @@ service cloud.firestore {
           isValidSignatureRequest(incoming(), workspaceId) &&
           incoming().workspaceId == existing().workspaceId &&
           incoming().docId == existing().docId &&
+          documentAccess(workspaceId, existing().docId) &&
           incoming().requesterId == existing().requesterId &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
@@ -682,8 +686,8 @@ service cloud.firestore {
 
       // Immutable Compliance Audit Logs
       match /auditLogs/{logId} {
-        allow get: if isValidId(workspaceId) && isValidId(logId) && isWorkspaceMember(workspaceId);
-        allow list: if isVerified() && resource.data.workspaceId == workspaceId && isWorkspaceMember(workspaceId);
+        allow get: if isValidId(workspaceId) && isValidId(logId) && isWorkspaceAdmin(workspaceId);
+        allow list: if false;
         allow create: if isValidId(workspaceId) && isValidId(logId) &&
           isVerified() &&
           isValidAuditLog(incoming(), workspaceId) &&
@@ -694,13 +698,18 @@ service cloud.firestore {
       }
 
       match /notifications/{notificationId} {
-        allow get, list: if isValidId(workspaceId) &&
-          isWorkspaceMember(workspaceId) &&
-          resource.data.workspaceId == workspaceId &&
-          (resource.data.recipientId == request.auth.uid || isWorkspaceAdmin(workspaceId));
-        allow update: if isValidId(workspaceId) &&
-          isWorkspaceMember(workspaceId) &&
-          existing().recipientId == request.auth.uid &&
+        function notificationAccess() {
+          let notice = resource.data;
+          let instance = /databases/$(database)/documents/workspaces/$(workspaceId)/workflowInstances/$(notice.entityId);
+          return isWorkspaceMember(workspaceId) && notice.workspaceId == workspaceId &&
+            notice.recipientId == request.auth.uid &&
+            ((notice.kind == 'retention_due' && documentAccess(workspaceId, notice.entityId)) ||
+              (notice.kind in ['task_assigned', 'sla_overdue'] && exists(instance) &&
+                documentAccess(workspaceId, get(instance).data.docId)));
+        }
+        allow get: if isValidId(workspaceId) && notificationAccess();
+        allow list: if false;
+        allow update: if isValidId(workspaceId) && notificationAccess() &&
           incoming().diff(existing()).affectedKeys().hasOnly(['read']) &&
           incoming().read is bool;
         allow create, delete: if false;

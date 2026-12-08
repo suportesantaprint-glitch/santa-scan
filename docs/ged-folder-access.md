@@ -7,3 +7,5 @@ A política reutiliza accessRoles: admin tem acesso administrativo, demais papé
 - Revisar exposição indireta de dados via BPM, assinaturas, notificações e auditoria; adaptar consultas e autorizações antes de declarar a ACL completa.
 - Revisar uploads de novas versões, dados antigos sem pasta válida, limites/paginação e contagem de resultados do índice assíncrono.
 - Interface administrativa de alteração das permissões e migração/implantação coordenada das regras e backend.
+
+A segunda etapa centraliza BPM, assinaturas e notificações na API filtrada, restringe a auditoria integral a administradores e verifica o destino do upload antes do multipart. Teste REST autenticado do Firestore verifica acesso direto negado. Permanecem bloqueios: UI de permissões, escrita autenticada completa, busca com contagem potencialmente defasada e migração coordenada.

@@ -237,3 +237,29 @@ test('GED library and document endpoints enforce folder access roles', async () 
   const search = await (await fetch(base + '/api/search/' + workspace + '?folderId=restricted', { headers: auth(operator) })).json();
   assert.equal(search.found, 0);
 });
+
+test('related GED modules and direct Firestore reads do not expose restricted records', async () => {
+  const root = db.doc('workspaces/' + workspace);
+  const restricted = 'restricted';
+  await root.collection('folders').doc(restricted).set({ workspaceId: workspace, accessRoles: ['admin'] });
+  await root.collection('documents').doc('hidden_related').set({ workspaceId: workspace, folderId: restricted, version: 1 });
+  await root.collection('workflowInstances').doc('hidden_process').set({ workspaceId: workspace, docId: 'hidden_related' });
+  await root.collection('signatureRequests').doc('hidden_signature').set({ workspaceId: workspace, docId: 'hidden_related' });
+  await root.collection('notifications').doc('hidden_notice').set({ workspaceId: workspace, recipientId: 'test_operator', kind: 'task_assigned', entityId: 'hidden_process', read: false });
+  await root.collection('auditLogs').doc('hidden_audit').set({ workspaceId: workspace, entityId: 'hidden_related' });
+  const response = await fetch(base + '/api/ged/' + workspace + '/related', { headers: auth(operator) });
+  assert.equal(response.status, 200);
+  const related = await response.json();
+  assert.ok(!related.workflowInstances.some((d: {id: string}) => d.id === 'hidden_process'));
+  assert.ok(!related.signatureRequests.some((d: {id: string}) => d.id === 'hidden_signature'));
+  assert.ok(!related.notifications.some((d: {id: string}) => d.id === 'hidden_notice'));
+  assert.deepEqual(related.auditLogs, []);
+  const firestore = 'http://127.0.0.1:8080/v1/projects/' + projectId + '/databases/' + databaseId + '/documents/workspaces/' + workspace;
+  for (const path of ['folders/restricted', 'documents/hidden_related', 'workflowInstances/hidden_process', 'signatureRequests/hidden_signature', 'notifications/hidden_notice', 'auditLogs/hidden_audit']) {
+    assert.equal((await fetch(firestore + '/' + path, { headers: auth(operator) })).status, 403, path);
+  }
+  const upload = await fetch(base + '/api/files/' + workspace + '/hidden_related/2', {
+    method: 'POST', headers: { ...auth(operator), 'X-Folder-Id': restricted, 'Content-Type': 'multipart/form-data' }, body: 'invalid',
+  });
+  assert.equal(upload.status, 403);
+});
