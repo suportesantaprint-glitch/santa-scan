@@ -181,7 +181,8 @@ test('GED acknowledgements are authenticated, immutable, idempotent and version-
   const admin = await createUser('receipt_admin', 'admin');
   const ref = db.doc('workspaces/' + workspace + '/documents/receipt_test');
   const hash = 'a'.repeat(64);
-  await ref.set({ workspaceId: workspace, version: 1, sha256: hash, status: 'indexado' });
+  await db.doc('workspaces/' + workspace + '/folders/receipt_folder').set({ workspaceId: workspace, accessRoles: ['admin', 'operador'] });
+  await ref.set({ workspaceId: workspace, folderId: 'receipt_folder', version: 1, sha256: hash, status: 'indexado' });
   const endpoint = base + '/api/ged/' + workspace + '/documents/receipt_test/reading-receipts';
   const post = (token: string, version = 1, sha256 = hash, confirmed = true) => fetch(endpoint, {
     method: 'POST', headers: { ...auth(token), 'Content-Type': 'application/json' },
@@ -209,4 +210,30 @@ test('GED acknowledgements are authenticated, immutable, idempotent and version-
   await ref.update({ status: 'expurgo_pendente' });
   assert.equal((await post(other, 2, 'b'.repeat(64))).status, 409);
   assert.equal((await ref.collection('readingReceipts').get()).size, 2);
+});
+
+test('GED library and document endpoints enforce folder access roles', async () => {
+  const admin = await createUser('folder_admin', 'admin');
+  const folders = db.collection('workspaces/' + workspace + '/folders');
+  await folders.doc('restricted').set({ workspaceId: workspace, accessRoles: ['admin'] });
+  await folders.doc('shared').set({ workspaceId: workspace, accessRoles: ['admin', 'operador'] });
+  const docs = db.collection('workspaces/' + workspace + '/documents');
+  const hash = 'f'.repeat(64);
+  await docs.doc('secret_doc').set({ workspaceId: workspace, folderId: 'restricted', version: 1, sha256: hash });
+  await docs.doc('public_doc').set({ workspaceId: workspace, folderId: 'shared', version: 1, sha256: hash });
+  const library = base + '/api/ged/' + workspace + '/library';
+  assert.equal((await fetch(library)).status, 401);
+  const read = await (await fetch(library, { headers: auth(operator) })).json();
+  assert.ok(read.folders.some((f: { id: string }) => f.id === 'shared'));
+  assert.ok(!read.folders.some((f: { id: string }) => f.id === 'restricted'));
+  assert.ok(!read.documents.some((d: { id: string }) => d.id === 'secret_doc'));
+  assert.ok(read.documents.some((d: { id: string }) => d.id === 'public_doc'));
+  const adminRead = await (await fetch(library, { headers: auth(admin) })).json();
+  assert.ok(adminRead.documents.some((d: { id: string }) => d.id === 'secret_doc'));
+  const receipt = base + '/api/ged/' + workspace + '/documents/secret_doc/reading-receipts';
+  assert.equal((await fetch(receipt, { headers: auth(operator) })).status, 404);
+  assert.equal((await fetch(receipt, { method: 'POST', headers: { ...auth(operator), 'Content-Type': 'application/json' }, body: JSON.stringify({ version: 1, sha256: hash, confirmed: true }) })).status, 404);
+  assert.equal((await fetch(base + '/api/files/' + workspace + '/secret_doc/1', { headers: auth(operator) })).status, 404);
+  const search = await (await fetch(base + '/api/search/' + workspace + '?folderId=restricted', { headers: auth(operator) })).json();
+  assert.equal(search.found, 0);
 });

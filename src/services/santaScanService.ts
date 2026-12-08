@@ -265,6 +265,14 @@ export async function fetchWorkspaceData(workspaceId: string) {
     }
   };
 
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sessão expirada.');
+  const libraryRequest = fetch(`/api/ged/${encodeURIComponent(workspaceId)}/library`, {
+    headers: { Authorization: `Bearer ${await user.getIdToken()}` }, cache: 'no-store',
+  }).then(async response => {
+    if (!response.ok) throw new Error('Não foi possível carregar o GED autorizado.');
+    return await response.json() as { folders: Folder[]; documents: DocumentRecord[] };
+  });
   const [
     members,
     folders,
@@ -278,10 +286,10 @@ export async function fetchWorkspaceData(workspaceId: string) {
     notifications,
   ] = await Promise.all([
     loadCol<WorkspaceMember>('members', 50),
-    loadCol<Folder>('folders', 100),
+    libraryRequest.then(result => result.folders),
     loadCol<RetentionPolicy>('retentionPolicies', 50),
     loadCol<DocumentType>('docTypes', 50),
-    loadCol<DocumentRecord>('documents', 150),
+    libraryRequest.then(result => result.documents),
     loadCol<WorkflowDefinition>('workflows', 50),
     loadCol<WorkflowInstance>('workflowInstances', 100),
     loadCol<SignatureRequest>('signatureRequests', 100),

@@ -83,6 +83,23 @@ async function authorizeWorkspace(
   }
 }
 
+
+async function canAccessFolder(workspaceId: string, folderId: unknown, role: string): Promise<boolean> {
+  if (typeof folderId !== 'string' || !SAFE_ID.test(folderId)) return false;
+  const folder = await getWorkspaceDb().doc(`workspaces/${workspaceId}/folders/${folderId}`).get();
+  return folder.exists && folder.get('workspaceId') === workspaceId &&
+    (role === 'admin' || (Array.isArray(folder.get('accessRoles')) && folder.get('accessRoles').includes(role)));
+}
+
+async function listAccessibleFolders(workspaceId: string, role: string) {
+  const collection = getWorkspaceDb().collection(`workspaces/${workspaceId}/folders`);
+  const scoped = collection.where('workspaceId', '==', workspaceId);
+  const query = role === 'admin' ? scoped : scoped.where('accessRoles', 'array-contains', role);
+  const snapshot = await query.limit(201).get();
+  if (snapshot.size > 200) throw new Error('Limite de pastas excedido; paginação necessária.');
+  return snapshot.docs;
+}
+
 const fileUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_FILE_SIZE, files: 1, fields: 0, parts: 2 },
@@ -383,6 +400,33 @@ export function createApiApp() {
   );
 
   // Explicit acknowledgements, not proof of comprehension or a digital signature.
+
+  app.get('/api/ged/:workspaceId/library', async (req, res) => {
+    const { workspaceId } = req.params;
+    res.set('Cache-Control', 'no-store');
+    if (!SAFE_ID.test(workspaceId)) { res.status(400).json({ error: 'Workspace inválido.' }); return; }
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
+    try {
+      const folders = await listAccessibleFolders(workspaceId, actor.role);
+      const ids = folders.map(folder => folder.id);
+      const chunks: string[][] = [];
+      for (let i = 0; i < ids.length; i += 30) chunks.push(ids.slice(i, i + 30));
+      const documents = getWorkspaceDb().collection(`workspaces/${workspaceId}/documents`);
+      const pages = await Promise.all(chunks.map(chunk => documents.where('folderId', 'in', chunk).limit(150).get()));
+      const allowed = new Set(ids);
+      const rows = pages.flatMap(page => page.docs).filter(doc => doc.get('workspaceId') === workspaceId && allowed.has(doc.get('folderId')));
+      const time = (value: unknown): number => value && typeof value === 'object' && 'toMillis' in value && typeof value.toMillis === 'function' ? value.toMillis() : 0;
+      rows.sort((a, b) => time(b.get('updatedAt')) - time(a.get('updatedAt')));
+      res.json({
+        folders: folders.map(doc => ({ ...doc.data(), id: doc.id })),
+        documents: rows.slice(0, 150).map(doc => ({ ...doc.data(), id: doc.id,
+          updatedAt: doc.get('updatedAt')?.toDate?.().toISOString() || null,
+          createdAt: doc.get('createdAt')?.toDate?.().toISOString() || null })),
+      });
+    } catch { res.status(503).json({ error: 'Não foi possível consultar o repositório autorizado.' }); }
+  });
+
   app.get('/api/ged/:workspaceId/documents/:docId/reading-receipts', async (req, res) => {
     const { workspaceId, docId } = req.params;
     res.set('Cache-Control', 'no-store');
@@ -396,6 +440,9 @@ export function createApiApp() {
       const ref = db.doc(`workspaces/${workspaceId}/documents/${docId}`);
       const document = await ref.get();
       if (!document.exists || document.get('workspaceId') !== workspaceId) {
+        res.status(404).json({ error: 'Documento não encontrado.' }); return;
+      }
+      if (!await canAccessFolder(workspaceId, document.get('folderId'), actor.role)) {
         res.status(404).json({ error: 'Documento não encontrado.' }); return;
       }
       const version = Number(document.get('version'));
@@ -448,6 +495,12 @@ export function createApiApp() {
         ]);
         if (!workspace.exists || (workspace.get('ownerId') !== actor.uid && member.get('status') !== 'ativo')) return 403;
         if (!document.exists || document.get('workspaceId') !== workspaceId) return 404;
+        const folderId = document.get('folderId');
+        if (typeof folderId !== 'string' || !SAFE_ID.test(folderId)) return 404;
+        const folder = await tx.get(db.doc(`workspaces/${workspaceId}/folders/${folderId}`));
+        const effectiveRole = workspace.get('ownerId') === actor.uid ? 'admin' : member.get('role');
+        if (!folder.exists || folder.get('workspaceId') !== workspaceId ||
+            (effectiveRole !== 'admin' && !(Array.isArray(folder.get('accessRoles')) && folder.get('accessRoles').includes(effectiveRole)))) return 404;
         if (Number(document.get('version')) !== version || String(document.get('sha256')).toLowerCase() !== normalized ||
             ['expurgo', 'expurgo_pendente'].includes(document.get('status'))) return 409;
         if (existing.exists) return 200;
@@ -473,7 +526,8 @@ export function createApiApp() {
       res.status(400).json({ error: 'Identificadores ou número da versão inválidos.' });
       return;
     }
-    if (!await authorizeWorkspace(req, res, workspaceId)) return;
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
 
     try {
       const db = getWorkspaceDb();
@@ -483,6 +537,10 @@ export function createApiApp() {
         res.status(404).json({ error: 'Documento não encontrado.' });
         return;
       }
+      if (!await canAccessFolder(workspaceId, document.get('folderId'), actor.role)) {
+        res.status(404).json({ error: 'Documento não encontrado.' }); return;
+      }
+      res.set('Cache-Control', 'no-store');
       let storagePath = document.get('storagePath') as string | undefined;
       if (versionNumber !== Number(document.get('version'))) {
         const versions = await documentRef.collection('versions')
@@ -560,7 +618,9 @@ export function createApiApp() {
       res.status(400).json({ error: 'Workspace inválido.' });
       return;
     }
-    if (!await authorizeWorkspace(req, res, workspaceId)) return;
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
+    res.set('Cache-Control', 'no-store');
 
     const q = String(req.query.q || '*').trim().slice(0, 200) || '*';
     const page = Math.max(1, Math.min(10000, Number(req.query.page) || 1));
@@ -583,8 +643,13 @@ export function createApiApp() {
     }
 
     try {
+      const folders = await listAccessibleFolders(workspaceId, actor.role);
+      const allowed = new Set(folders.map(folder => folder.id));
+      if (!allowed.size || (folderId && !allowed.has(folderId))) {
+        res.json({ found: 0, page, perPage, documents: [] }); return;
+      }
       const { host, apiKey } = typesenseConfig();
-      const filterParts = [`workspaceId:=${workspaceId}`];
+      const filterParts = [`workspaceId:=${workspaceId}`, `folderId:=[${[...allowed].filter(id => SAFE_ID.test(id)).join(',')}]`];
       if (status) filterParts.push(`status:=${status}`);
       if (docTypeId) filterParts.push(`docTypeId:=${docTypeId}`);
       if (folderId) filterParts.push(`folderId:=${folderId}`);
@@ -608,22 +673,17 @@ export function createApiApp() {
       if (!response.ok) {
         throw new Error(result.message || `Typesense respondeu ${response.status}.`);
       }
-      res.json({
-        found: result.found || 0,
-        page,
-        perPage,
-        documents: (result.hits || []).map((hit) => {
-          const serialized = hit.document.documentJson;
-          if (typeof serialized !== 'string') {
-            throw new Error('O índice Typesense retornou um documento sem documentoJson.');
-          }
-          const document = JSON.parse(serialized) as Record<string, unknown>;
-          if (typeof document.id !== 'string' || typeof document.workspaceId !== 'string') {
-            throw new Error('O índice Typesense retornou metadados documentais inválidos.');
-          }
-          return document;
-        }),
-      });
+      // The search index can lag behind a folder move: return only live authorized records.
+      const refs = (result.hits || []).map(hit => hit.document.docId)
+        .filter((id): id is string => typeof id === 'string' && SAFE_ID.test(id))
+        .map(id => getWorkspaceDb().doc(`workspaces/${workspaceId}/documents/${id}`));
+      const live = refs.length ? await getWorkspaceDb().getAll(...refs) : [];
+      const documents = live.filter(doc => doc.exists && doc.get('workspaceId') === workspaceId &&
+        allowed.has(doc.get('folderId')) && (!folderId || doc.get('folderId') === folderId))
+        .map(doc => ({ ...doc.data(), id: doc.id,
+          updatedAt: doc.get('updatedAt')?.toDate?.().toISOString() || null,
+          createdAt: doc.get('createdAt')?.toDate?.().toISOString() || null }));
+      res.json({ found: result.found || 0, page, perPage, documents });
     } catch (error) {
       console.error('Typesense search failed:', error);
       res.status(503).json({

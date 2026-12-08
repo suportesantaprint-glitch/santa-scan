@@ -1,0 +1,9 @@
+# GED: permissões por pasta (em desenvolvimento)
+
+A política reutiliza accessRoles: admin tem acesso administrativo, demais papéis precisam constar na pasta. A autorização é aplicada na biblioteca, na leitura de arquivos, na confirmação de leitura e na busca. O acesso a documentos e subcoleções é protegido nas regras Firestore; a listagem de pastas/documentos migra para a API. Não há herança de permissões entre pastas nesta etapa.
+
+## Bloqueios de merge
+- Validar regras com clientes autenticados no emulador, inclusive criação em lote e atualização de pasta.
+- Revisar exposição indireta de dados via BPM, assinaturas, notificações e auditoria; adaptar consultas e autorizações antes de declarar a ACL completa.
+- Revisar uploads de novas versões, dados antigos sem pasta válida, limites/paginação e contagem de resultados do índice assíncrono.
+- Interface administrativa de alteração das permissões e migração/implantação coordenada das regras e backend.
