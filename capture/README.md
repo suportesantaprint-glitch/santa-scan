@@ -25,8 +25,12 @@ Importe o PDF gerado pela tela Captura OCR do Santa Scan. Nenhum documento ou to
 
 ## Limitações e homologação
 
-Esta primeira etapa não possui interface Tauri, integração direta com o navegador, envio automático, instalador, fila offline ou suporte garantido por modelo de scanner. O mecanismo externo pode produzir arquivo parcial em caso de falha; inspecione-o antes de importar. Use uma pasta privada para documentos confidenciais.
+Esta etapa inclui uma interface Tauri local; integração direta com o navegador, envio automático, instalador, fila offline e homologação por modelo ainda estão pendentes. O mecanismo externo pode produzir arquivo parcial em caso de falha; inspecione-o antes de importar. Use uma pasta privada para documentos confidenciais.
 
 Validar com hardware real: lista de dispositivos; mesa; ADF; duplex; scanner desconectado; atolamento; qualidade do PDF; importação no GED; autorização no workspace.
 
 Documentação do mecanismo: https://www.naps2.com/doc/command-line
+
+## Interface desktop
+
+Execute `cargo run --manifest-path capture/desktop/src-tauri/Cargo.toml`. No Linux instale as dependências WebKitGTK 4.1 e GTK 3 conforme https://v2.tauri.app/start/prerequisites/. A interface oferece busca de scanners, configuração de captura e diálogo nativo para salvar o PDF. A aplicação não expõe servidor HTTP nem transmite documentos. O CI gera executáveis para Windows e Linux; não são instaladores.
