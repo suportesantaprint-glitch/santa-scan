@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { auth } from '../firebase';
 import {
   CheckCircle2,
   FileUp,
@@ -90,9 +91,12 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
   const runOcrForItem = async (item: BatchItem) => {
     updateItem(item.localId, { status: 'processing', errorMsg: undefined });
     try {
+      const user = auth.currentUser;
+      if (!user) throw new Error('Sessão expirada. Entre novamente.');
+      const token = await user.getIdToken();
       const response = await fetch('/api/ocr/extract', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-Workspace-Id': workspaceId },
         body: JSON.stringify({
           fileName: item.fileName,
           mimeType: item.mimeType,

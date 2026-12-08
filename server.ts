@@ -85,7 +85,7 @@ async function authorizeWorkspace(
 
 const fileUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_FILE_SIZE, files: 1 },
+  limits: { fileSize: MAX_FILE_SIZE, files: 1, fields: 0, parts: 2 },
 });
 
 function safeFileName(fileName: string): string {
@@ -130,9 +130,9 @@ interface OcrRequestBody {
   availableDocTypes?: DocTypeHint[];
 }
 
-async function startServer() {
+export function createApiApp() {
   const app = express();
-  app.use(express.json({ limit: '15mb' }));
+  app.disable('x-powered-by');
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'santa-scan-api' });
@@ -140,8 +140,7 @@ async function startServer() {
 
   app.post(
     '/api/files/:workspaceId/:docId/:versionNumber',
-    fileUpload.single('file'),
-    async (req, res) => {
+    async (req, res, next) => {
       const { workspaceId, docId } = req.params;
       const versionNumber = Number(req.params.versionNumber);
       if (!SAFE_ID.test(workspaceId) || !SAFE_ID.test(docId) ||
@@ -149,14 +148,22 @@ async function startServer() {
         res.status(400).json({ error: 'Identificadores ou número da versão inválidos.' });
         return;
       }
-      if (!req.file) {
-        res.status(400).json({ error: 'Nenhum arquivo foi enviado.' });
-        return;
-      }
       const actor = await authorizeWorkspace(req, res, workspaceId);
       if (!actor) return;
       if (!['admin', 'gestor', 'operador'].includes(actor.role)) {
         res.status(403).json({ error: 'Seu perfil não pode enviar arquivos ao workspace.' });
+        return;
+      }
+      res.locals.actor = actor;
+      next();
+    },
+    fileUpload.single('file'),
+    async (req, res) => {
+      const { workspaceId, docId } = req.params;
+      const versionNumber = Number(req.params.versionNumber);
+      const actor = res.locals.actor as { uid: string; role: string };
+      if (!req.file) {
+        res.status(400).json({ error: 'Nenhum arquivo foi enviado.' });
         return;
       }
 
@@ -224,7 +231,7 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/files/unreferenced', async (req, res) => {
+  app.delete('/api/files/unreferenced', express.json({ limit: '16kb' }), async (req, res) => {
     const storagePath = req.body?.storagePath;
     const match = typeof storagePath === 'string'
       ? /^workspaces\/([a-zA-Z0-9_-]{1,128})\/documents\/([a-zA-Z0-9_-]{1,128})\/versions\/([1-9]\d{0,2})\/[^/]+$/.exec(storagePath)
@@ -349,7 +356,20 @@ async function startServer() {
     }
   });
 
-  app.post('/api/ocr/extract', async (req, res) => {
+  app.post('/api/ocr/extract', async (req, res, next) => {
+    const workspaceId = req.get('x-workspace-id') || '';
+    if (!SAFE_ID.test(workspaceId)) {
+      res.status(400).json({ error: 'Workspace inválido.' });
+      return;
+    }
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
+    if (!['admin', 'gestor', 'operador'].includes(actor.role)) {
+      res.status(403).json({ error: 'Seu perfil não pode processar OCR.' });
+      return;
+    }
+    next();
+  }, express.json({ limit: '15mb' }), async (req, res) => {
     try {
       const ai = getAiClient();
       if (!ai) {
@@ -360,6 +380,21 @@ async function startServer() {
       }
 
       const body = (req.body || {}) as OcrRequestBody;
+      if (
+        (body.fileName !== undefined && (typeof body.fileName !== 'string' || body.fileName.length > 255)) ||
+        (body.mimeType !== undefined && typeof body.mimeType !== 'string') ||
+        (body.textContent !== undefined && typeof body.textContent !== 'string') ||
+        (body.base64Data !== undefined && typeof body.base64Data !== 'string') ||
+        (!body.textContent?.trim() && !body.base64Data) ||
+        (body.base64Data && !['application/pdf', 'image/png', 'image/jpeg', 'image/webp'].includes(body.mimeType || '')) ||
+        (body.availableDocTypes !== undefined && (!Array.isArray(body.availableDocTypes) || body.availableDocTypes.length > 100 ||
+          !body.availableDocTypes.every(dt => dt && typeof dt.id === 'string' && typeof dt.code === 'string' &&
+            typeof dt.name === 'string' && Array.isArray(dt.fields) && dt.fields.length <= 15 &&
+            dt.fields.every(f => f && typeof f.key === 'string' && typeof f.label === 'string' && typeof f.type === 'string'))))
+      ) {
+        res.status(400).json({ error: 'Conteúdo ou parâmetros de OCR inválidos.' });
+        return;
+      }
       const fileName = body.fileName || 'documento.pdf';
       const mimeType = body.mimeType || 'text/plain';
       const availableDocTypes = Array.isArray(body.availableDocTypes)
@@ -468,9 +503,8 @@ Responda estritamente no esquema JSON especificado.`;
       const parsed = JSON.parse(rawText);
       res.json(parsed);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Erro desconhecido no motor OCR.';
       console.error('OCR extraction error:', error);
-      res.status(500).json({ error: message });
+      res.status(500).json({ error: 'Não foi possível processar o OCR.' });
     }
   });
 
@@ -479,10 +513,28 @@ Responda estritamente no esquema JSON especificado.`;
       res.status(413).json({ error: `O arquivo excede o limite de ${MAX_FILE_SIZE / 1024 / 1024} MB.` });
       return;
     }
+    if (error instanceof multer.MulterError) {
+      res.status(400).json({ error: 'Upload multipart inválido.' });
+      return;
+    }
+    const parserError = error as { type?: string } | null;
+    if (parserError?.type === 'entity.too.large') {
+      res.status(413).json({ error: 'Corpo da requisição excede o limite permitido.' });
+      return;
+    }
+    if (parserError?.type === 'entity.parse.failed') {
+      res.status(400).json({ error: 'JSON inválido.' });
+      return;
+    }
     console.error('Unhandled API request error:', error);
     res.status(500).json({ error: 'Falha inesperada ao processar a requisição.' });
   });
 
+  return app;
+}
+
+async function startServer() {
+  const app = createApiApp();
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -493,7 +545,7 @@ Responda estritamente no esquema JSON especificado.`;
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
-    app.get('/{*splat}', (_req, res) => {
+    app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
@@ -503,7 +555,9 @@ Responda estritamente no esquema JSON especificado.`;
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start Santa Scan server:', err);
-  process.exit(1);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  startServer().catch((err) => {
+    console.error('Failed to start Santa Scan server:', err);
+    process.exit(1);
+  });
+}
