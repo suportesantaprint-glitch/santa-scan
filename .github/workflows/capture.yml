@@ -55,6 +55,21 @@ jobs:
           $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $($installer.Name)" | Set-Content -Encoding ascii "$($installer.FullName).sha256"
       - if: runner.os == 'Windows'
+        name: Smoke test Windows installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Get-ChildItem capture/desktop/src-tauri/target/release/bundle/nsis -Filter '*-setup.exe' | Select-Object -First 1
+          $target = Join-Path $env:RUNNER_TEMP 'SantaCaptureSmoke'
+          $result = Start-Process -FilePath $installer.FullName -ArgumentList "/S /D=$target" -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "Installation failed: $($result.ExitCode)" }
+          if (!(Test-Path (Join-Path $target 'santa-capture-desktop.exe'))) { throw 'Desktop executable not installed' }
+          $uninstaller = Join-Path $target 'uninstall.exe'
+          if (!(Test-Path $uninstaller)) { throw 'Uninstaller not installed' }
+          $result = Start-Process -FilePath $uninstaller -ArgumentList "/S _?=$target" -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "Uninstallation failed: $($result.ExitCode)" }
+          if (Test-Path (Join-Path $target 'santa-capture-desktop.exe')) { throw 'Desktop executable remains after uninstall' }
+      - if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
           name: santa-capture-windows-setup

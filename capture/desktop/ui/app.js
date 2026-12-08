@@ -8,14 +8,16 @@ for (const option of driver.options) {
 if (linux) driver.value = "sane";
 let busy = false;
 let hasPdf = false;
-const pairCode = byId('pair-code'), send = byId('send');
+const pairCode = byId('pair-code'), send = byId('send'), confirmDestination = byId('confirm-destination');
+let validOrigin = '';
 function notify(message) { status.textContent = message; }
 function update() {
   for (const id of ["driver", "refresh", "source", "dpi", "color"]) byId(id).disabled = busy;
   device.disabled = busy || !device.options.length || !device.options[0].value;
   scan.disabled = busy || !device.value;
   pairCode.disabled = busy;
-  send.disabled = busy || !hasPdf || !pairCode.value.trim();
+  confirmDestination.disabled = busy || !validOrigin;
+  send.disabled = busy || !hasPdf || !validOrigin || !confirmDestination.checked;
 }
 function clearDevices() {
   device.replaceChildren(new Option("Busque os equipamentos", ""));
@@ -55,15 +57,18 @@ pairCode.addEventListener("input", () => {
       if (url.protocol === 'https:' && !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash) origin = url.origin;
     } catch { /* Invalid pairing code: do not display the secret. */ }
   }
+  validOrigin = origin;
+  confirmDestination.checked = false;
   byId("pair-origin").textContent = origin ? "Destino: " + origin : "";
   update();
 });
+confirmDestination.addEventListener("change", update);
 send.addEventListener("click", async () => {
-  if (busy || !hasPdf || !pairCode.value.trim()) return;
+  if (busy || !hasPdf || !validOrigin || !confirmDestination.checked) return;
   busy = true; update(); notify("Enviando PDF ao destino informado...");
   try {
     await window.__TAURI__.core.invoke("send_pdf", { code: pairCode.value });
-    pairCode.value = ""; byId("pair-origin").textContent = "";
+    pairCode.value = ""; validOrigin = ""; confirmDestination.checked = false; byId("pair-origin").textContent = "";
     notify("PDF enviado. Clique em Receber PDF no Santa Scan para revisar.");
   } catch (error) { notify(String(error)); }
   finally { busy = false; update(); }

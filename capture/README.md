@@ -37,10 +37,10 @@ Execute `cargo run --manifest-path capture/desktop/src-tauri/Cargo.toml`. No Lin
 
 ## Envio pareado ao GED
 
-Na tela Captura OCR do Santa Scan (HTTPS), gere um código válido por 15 minutos. Digitalize no aplicativo, cole o código, confira o destino e clique em Enviar último PDF. No navegador, clique em Receber PDF e revise OCR, pasta e tipo antes de publicar. Limite: 10 MiB por envio pareado. O PDF local continua salvo. O código é de uso único para upload e não contém credenciais Firebase. Faça deploy também da função cleanupCaptureInbox para eliminar arquivos temporários expirados. A publicação não é automática.
+Na tela Captura OCR do Santa Scan (HTTPS), gere um código válido por 15 minutos. Digitalize no aplicativo, cole o código, confira e confirme que o endereço de destino pertence à sua empresa e clique em Enviar último PDF. No navegador, clique em Receber PDF e revise OCR, pasta e tipo antes de publicar. Limite: 10 MiB por envio pareado. O PDF local continua salvo. O código é de uso único para upload e não contém credenciais Firebase. Faça deploy também da função cleanupCaptureInbox para eliminar arquivos temporários expirados. A publicação não é automática.
 
 ## Instalador Windows
 
-O instalador `*-setup.exe` é gerado no job Windows do CI (artefato `santa-capture-windows-setup`), acompanhado de SHA-256 para conferência de integridade. A instalação é por usuário, sem exigir elevação para instalar o Santa Capture; drivers e NAPS2 podem exigir permissões próprias. O WebView2 usa a instalação padrão do Tauri. O NAPS2 e os drivers não são distribuídos junto com o instalador. Obtenha o NAPS2 em https://www.naps2.com/download. Certificado de assinatura de código e teste de instalação/desinstalação em máquina limpa permanecem pendentes.
+O instalador `*-setup.exe` é gerado no job Windows do CI (artefato `santa-capture-windows-setup`), acompanhado de SHA-256 para conferência de integridade. A instalação é por usuário, sem exigir elevação para instalar o Santa Capture; drivers e NAPS2 podem exigir permissões próprias. O WebView2 usa a instalação padrão do Tauri. O NAPS2 e os drivers não são distribuídos junto com o instalador. Obtenha o NAPS2 em https://www.naps2.com/download. O CI executa um teste silencioso de instalação e desinstalação. A assinatura de código e a homologação interativa em máquina de cliente permanecem pendentes.
 
 Para gerar localmente no Windows: a partir de `capture/desktop`, execute `npx --yes --package @tauri-apps/cli@2.12.5 tauri build --bundles nsis`.
