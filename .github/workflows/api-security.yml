@@ -17,6 +17,9 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       # The inherited lockfile lacks firebase-admin, multer and @types/multer.
       - run: bun install
+      # Temporary export of regenerated public dependency lockfile for consolidation.
+      - name: Export lockfile
+        run: base64 -w 512 bun.lock | sed 's/^/LOCKFILE_CHUNK:/'
       - uses: actions/upload-artifact@v4
         with:
           name: regenerated-bun-lock
