@@ -44,3 +44,7 @@ Na tela Captura OCR do Santa Scan (HTTPS), gere um código válido por 15 minuto
 O instalador `*-setup.exe` é gerado no job Windows do CI (artefato `santa-capture-windows-setup`), acompanhado de SHA-256 para conferência de integridade. A instalação é por usuário, sem exigir elevação para instalar o Santa Capture; drivers e NAPS2 podem exigir permissões próprias. O WebView2 usa a instalação padrão do Tauri. O NAPS2 e os drivers não são distribuídos junto com o instalador. Obtenha o NAPS2 em https://www.naps2.com/download. O CI executa um teste silencioso de instalação e desinstalação. A assinatura de código e a homologação interativa em máquina de cliente permanecem pendentes.
 
 Para gerar localmente no Windows: a partir de `capture/desktop`, execute `npx --yes --package @tauri-apps/cli@2.12.5 tauri build --bundles nsis`.
+
+## Testes integrados
+
+O job `capture-integration` utiliza os emuladores de Auth, Firestore e Storage com o projeto fictício `demo-santa-capture`. Os testes verificam autenticação, isolamento do operador, validade do código, tentativas concorrentes, expiração e suspensão do membro. Não substituem a homologação em ambiente real, e nenhum dado de produção é usado.
