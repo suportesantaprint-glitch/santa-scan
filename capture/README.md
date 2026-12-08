@@ -25,7 +25,7 @@ Importe o PDF gerado pela tela Captura OCR do Santa Scan. Nenhum documento ou to
 
 ## Limitações e homologação
 
-Esta etapa inclui uma interface Tauri local; o envio pareado está disponível para validação; instalador, fila offline e homologação por modelo ainda estão pendentes. O mecanismo externo pode produzir arquivo parcial em caso de falha; inspecione-o antes de importar. Use uma pasta privada para documentos confidenciais.
+Esta etapa inclui uma interface Tauri local; o envio pareado está disponível para validação; instalador Windows está em validação; fila offline e homologação por modelo ainda estão pendentes. O mecanismo externo pode produzir arquivo parcial em caso de falha; inspecione-o antes de importar. Use uma pasta privada para documentos confidenciais.
 
 Validar com hardware real: lista de dispositivos; mesa; ADF; duplex; scanner desconectado; atolamento; qualidade do PDF; importação no GED; autorização no workspace.
 
@@ -33,8 +33,14 @@ Documentação do mecanismo: https://www.naps2.com/doc/command-line
 
 ## Interface desktop
 
-Execute `cargo run --manifest-path capture/desktop/src-tauri/Cargo.toml`. No Linux instale as dependências WebKitGTK 4.1 e GTK 3 conforme https://v2.tauri.app/start/prerequisites/. A interface oferece busca de scanners, configuração de captura e diálogo nativo para salvar o PDF. A aplicação não expõe servidor HTTP local. O envio é iniciado explicitamente pelo operador, por HTTPS e código temporário. O CI gera executáveis para Windows e Linux; não são instaladores.
+Execute `cargo run --manifest-path capture/desktop/src-tauri/Cargo.toml`. No Linux instale as dependências WebKitGTK 4.1 e GTK 3 conforme https://v2.tauri.app/start/prerequisites/. A interface oferece busca de scanners, configuração de captura e diálogo nativo para salvar o PDF. A aplicação não expõe servidor HTTP local. O envio é iniciado explicitamente pelo operador, por HTTPS e código temporário. O CI gera executáveis para Windows e Linux e um instalador NSIS por usuário para Windows. Os binários de CI são artefatos de homologação, não releases públicas assinadas.
 
 ## Envio pareado ao GED
 
 Na tela Captura OCR do Santa Scan (HTTPS), gere um código válido por 15 minutos. Digitalize no aplicativo, cole o código, confira o destino e clique em Enviar último PDF. No navegador, clique em Receber PDF e revise OCR, pasta e tipo antes de publicar. Limite: 10 MiB por envio pareado. O PDF local continua salvo. O código é de uso único para upload e não contém credenciais Firebase. Faça deploy também da função cleanupCaptureInbox para eliminar arquivos temporários expirados. A publicação não é automática.
+
+## Instalador Windows
+
+O instalador `*-setup.exe` é gerado no job Windows do CI (artefato `santa-capture-windows-setup`), acompanhado de SHA-256 para conferência de integridade. A instalação é por usuário, sem exigir elevação para instalar o Santa Capture; drivers e NAPS2 podem exigir permissões próprias. O WebView2 usa a instalação padrão do Tauri. O NAPS2 e os drivers não são distribuídos junto com o instalador. Obtenha o NAPS2 em https://www.naps2.com/download. Certificado de assinatura de código e teste de instalação/desinstalação em máquina limpa permanecem pendentes.
+
+Para gerar localmente no Windows: a partir de `capture/desktop`, execute `npx --yes --package @tauri-apps/cli@2.12.5 tauri build --bundles nsis`.

@@ -36,6 +36,7 @@ refresh.addEventListener("click", async () => {
 byId("scan-form").addEventListener("submit", async event => {
   event.preventDefault();
   if (busy || !device.value) return;
+  hasPdf = false;
   busy = true; update(); notify("Selecione o destino e aguarde a digitalização.");
   try {
     const path = await window.__TAURI__.core.invoke("scan_pdf", { driver: driver.value, device: device.value, source: byId("source").value, dpi: byId("dpi").value, color: byId("color").value });
@@ -46,7 +47,15 @@ byId("scan-form").addEventListener("submit", async event => {
 });
 update();
 pairCode.addEventListener("input", () => {
-  byId("pair-origin").textContent = "Destino: " + pairCode.value.split("|")[0];
+  const parts = pairCode.value.trim().split('|');
+  let origin = '';
+  if (parts.length === 3) {
+    try {
+      const url = new URL(parts[0]);
+      if (url.protocol === 'https:' && !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash) origin = url.origin;
+    } catch { /* Invalid pairing code: do not display the secret. */ }
+  }
+  byId("pair-origin").textContent = origin ? "Destino: " + origin : "";
   update();
 });
 send.addEventListener("click", async () => {

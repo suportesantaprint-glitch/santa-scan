@@ -25,6 +25,8 @@ async fn scan_pdf(app: tauri::AppHandle, state: State<'_, ScannerLock>, last: St
     let last = last.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = lock.try_lock().map_err(|_| "Uma operação já está em andamento.")?;
+        // A cancelled or failed scan must never leave an earlier document eligible for upload.
+        *last.lock().map_err(|_| "Estado da captura indisponível.")? = None;
         let Some(file) = app.dialog().file().add_filter("PDF", &["pdf"])
             .set_file_name("documento.pdf").blocking_save_file() else { return Ok(None); };
         let path = file.into_path().map_err(|e| e.to_string())?;
