@@ -138,3 +138,40 @@ test('oversized capture is rejected without consuming the pairing code', async (
   assert.equal((await receive(p.id)).status, 202);
   assert.equal((await upload(p)).status, 201);
 });
+
+
+test('embedded devices require administrator enrollment and device-bound credentials', async () => {
+  const administrator = await createUser('embedded_admin', 'admin');
+  const endpoint = base + '/api/embedded/' + workspace + '/devices';
+  const body = JSON.stringify({ name: 'Scanner test', vendor: 'kyocera', model: 'Synthetic' });
+  const create = (token: string) => fetch(endpoint, { method: 'POST', headers: { ...auth(token), 'Content-Type': 'application/json' }, body });
+  assert.equal((await create(operator)).status, 403);
+  const created = await create(administrator);
+  assert.equal(created.status, 201);
+  const device = await created.json() as { id: string; secret: string };
+  const listed = await (await fetch(endpoint, { headers: auth(operator) })).json() as { devices: Record<string, unknown>[] };
+  const item = listed.devices.find(d => d.id === device.id);
+  assert.ok(item);
+  assert.equal(item.secretHash, undefined);
+  assert.equal(item.secret, undefined);
+  const pairDevice = async () => {
+    const response = await fetch(endpoint + '/' + device.id + '/sessions', { method: 'POST', headers: auth(operator) });
+    assert.equal(response.status, 201);
+    return await response.json() as Pair;
+  };
+  const sendDevice = (p: Pair, secret = device.secret) => fetch(base + '/api/capture/inbox/' + p.id, {
+    method: 'PUT', headers: { 'Content-Type': 'application/pdf', 'X-Capture-Secret': p.secret, 'X-Embedded-Device': device.id, 'X-Embedded-Secret': secret },
+    body: new Uint8Array(fixture),
+  });
+  const p = await pairDevice();
+  assert.equal((await upload(p)).status, 403);
+  assert.equal((await sendDevice(p, '0'.repeat(64))).status, 403);
+  assert.equal((await sendDevice(await pair())).status, 403);
+  assert.equal((await sendDevice(p)).status, 201);
+  assert.deepEqual(Buffer.from(await (await receive(p.id)).arrayBuffer()), fixture);
+  const pending = await pairDevice();
+  assert.equal((await fetch(endpoint + '/' + device.id + '/revoke', { method: 'POST', headers: auth(operator) })).status, 403);
+  assert.equal((await fetch(endpoint + '/' + device.id + '/revoke', { method: 'POST', headers: auth(administrator) })).status, 200);
+  assert.equal((await sendDevice(pending)).status, 403);
+  assert.equal((await fetch(endpoint + '/' + device.id + '/sessions', { method: 'POST', headers: auth(operator) })).status, 404);
+});

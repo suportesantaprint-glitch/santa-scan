@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { auth } from '../firebase';
+import { EmbeddedDevices } from './EmbeddedDevices';
 import {
   CheckCircle2,
   FileUp,
@@ -25,6 +26,7 @@ import {
 
 interface CaptureOcrViewProps {
   workspaceId: string;
+  isAdmin: boolean;
   folders: Folder[];
   docTypes: DocumentType[];
   retentionPolicies: RetentionPolicy[];
@@ -57,6 +59,7 @@ interface BatchItem {
 
 export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
   workspaceId,
+  isAdmin,
   folders,
   docTypes,
   retentionPolicies,
@@ -215,16 +218,17 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
     return { Authorization: `Bearer ${await user.getIdToken()}` };
   };
 
-  const pairDesktop = async () => {
+  const pairDesktop = async (deviceId?: string) => {
     setCaptureBusy(true);
     setCapturePair(null);
     try {
       if (window.location.protocol !== 'https:') throw new Error('Pareamento disponível somente por HTTPS.');
-      const res = await fetch(`/api/capture/sessions/${workspaceId}`, { method: 'POST', headers: await captureAuth() });
+      const route = deviceId ? `/api/embedded/${workspaceId}/devices/${deviceId}/sessions` : `/api/capture/sessions/${workspaceId}`;
+      const res = await fetch(route, { method: 'POST', headers: await captureAuth() });
       if (!res.ok) throw new Error('Não foi possível gerar o código.');
       const data = await res.json() as { id: string; secret: string };
       setCapturePair({ id: data.id, workspaceId, code: `${window.location.origin}|${data.id}|${data.secret}` });
-      setCaptureMessage('Cole o código no Santa Capture. Ele vale por 15 minutos e recebe um PDF de até 3 MiB.');
+      setCaptureMessage(deviceId ? 'Sessão vinculada à multifuncional. Use o código no adaptador homologado.' : 'Cole o código no Santa Capture. Ele vale por 15 minutos e recebe um PDF de até 3 MiB.');
     } catch (err) { setCaptureMessage(err instanceof Error ? err.message : 'Falha no pareamento.'); }
     finally { setCaptureBusy(false); }
   };
@@ -364,6 +368,8 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
         </div>
         <p role="status" className="text-xs text-slate-500">{captureMessage}</p>
       </section>
+
+      <EmbeddedDevices workspaceId={workspaceId} isAdmin={isAdmin} onPair={pairDesktop} busy={captureBusy} />
 
       {/* Batch Queue & Review Workbench */}
       {items.length === 0 ? (

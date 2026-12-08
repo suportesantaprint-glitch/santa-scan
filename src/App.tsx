@@ -428,6 +428,7 @@ function SantaScanWorkspace() {
 
               {activeTab === 'capture' && (
                 <CaptureOcrView
+                  isAdmin={isAdmin}
                   key={workspace.id}
                   workspaceId={workspace.id}
                   folders={folders}

@@ -147,7 +147,78 @@ export function createApiApp() {
   const captureWriter = (role: string) => ['admin', 'gestor', 'operador'].includes(role);
   const captureHeaders = (res: Response) => res.set('Cache-Control', 'no-store');
 
-  app.post('/api/capture/sessions/:workspaceId', async (req, res) => {
+  const embeddedVendors = ['kyocera', 'ricoh', 'hp', 'konica', 'canon', 'xerox', 'generic'];
+  const embeddedRef = (id: string) => getWorkspaceDb().collection('embeddedDevices').doc(id);
+  function matchesDevice(data: FirebaseFirestore.DocumentData | undefined, workspaceId: string, secret: string): boolean {
+    return !!data && data.workspaceId === workspaceId && data.status === 'active' &&
+      typeof data.secretHash === 'string' && captureSecretPattern.test(data.secretHash) &&
+      captureSecretPattern.test(secret) &&
+      timingSafeEqual(Buffer.from(data.secretHash, 'hex'), Buffer.from(captureHash(secret), 'hex'));
+  }
+
+  app.get('/api/embedded/:workspaceId/devices', async (req, res) => {
+    captureHeaders(res);
+    const { workspaceId } = req.params;
+    if (!SAFE_ID.test(workspaceId)) { res.status(400).json({ error: 'Workspace inválido.' }); return; }
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
+    if (!captureWriter(actor.role)) { res.status(403).json({ error: 'Perfil sem permissão.' }); return; }
+    try {
+      const snapshot = await getWorkspaceDb().collection('embeddedDevices').where('workspaceId', '==', workspaceId).limit(200).get();
+      res.json({ devices: snapshot.docs.map(doc => {
+        const data = doc.data();
+        return { id: doc.id, name: data.name, vendor: data.vendor, model: data.model, status: data.status, createdAt: data.createdAt };
+      }) });
+    } catch { res.status(503).json({ error: 'Não foi possível listar equipamentos.' }); }
+  });
+
+  app.post('/api/embedded/:workspaceId/devices', async (req, res, next) => {
+    captureHeaders(res);
+    const { workspaceId } = req.params;
+    if (!SAFE_ID.test(workspaceId)) { res.status(400).json({ error: 'Workspace inválido.' }); return; }
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
+    if (actor.role !== 'admin') { res.status(403).json({ error: 'Apenas administradores podem cadastrar equipamentos.' }); return; }
+    res.locals.actor = actor;
+    next();
+  }, express.json({ limit: '4kb' }), async (req, res) => {
+    const { workspaceId } = req.params;
+    const { name, vendor, model } = req.body || {};
+    if (typeof name !== 'string' || !name.trim() || name.length > 100 ||
+        typeof vendor !== 'string' || !embeddedVendors.includes(vendor) ||
+        typeof model !== 'string' || !model.trim() || model.length > 100) {
+      res.status(400).json({ error: 'Informe nome, fabricante e modelo válidos.' }); return;
+    }
+    try {
+      const id = randomBytes(16).toString('hex');
+      const secret = randomBytes(32).toString('hex');
+      await embeddedRef(id).create({ workspaceId, name: name.trim(), vendor, model: model.trim(), status: 'active',
+        secretHash: captureHash(secret), createdAt: Date.now(), createdBy: res.locals.actor.uid });
+      res.status(201).json({ id, secret });
+    } catch { res.status(503).json({ error: 'Não foi possível cadastrar equipamento.' }); }
+  });
+
+  app.post('/api/embedded/:workspaceId/devices/:deviceId/revoke', async (req, res) => {
+    captureHeaders(res);
+    const { workspaceId, deviceId } = req.params;
+    if (!SAFE_ID.test(workspaceId) || !captureIdPattern.test(deviceId)) { res.status(400).json({ error: 'Equipamento inválido.' }); return; }
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
+    if (actor.role !== 'admin') { res.status(403).json({ error: 'Apenas administradores podem revogar equipamentos.' }); return; }
+    try {
+      const found = await getWorkspaceDb().runTransaction(async tx => {
+        const ref = embeddedRef(deviceId);
+        const snap = await tx.get(ref);
+        if (!snap.exists || snap.get('workspaceId') !== workspaceId) return false;
+        tx.update(ref, { status: 'revoked', revokedAt: Date.now(), revokedBy: actor.uid });
+        return true;
+      });
+      if (!found) { res.status(404).json({ error: 'Equipamento não encontrado.' }); return; }
+      res.json({ revoked: true });
+    } catch { res.status(503).json({ error: 'Não foi possível revogar equipamento.' }); }
+  });
+
+  app.post(['/api/capture/sessions/:workspaceId', '/api/embedded/:workspaceId/devices/:deviceId/sessions'], async (req, res) => {
     captureHeaders(res);
     const { workspaceId } = req.params;
     if (!SAFE_ID.test(workspaceId)) { res.status(400).json({ error: 'Workspace inválido.' }); return; }
@@ -158,7 +229,20 @@ export function createApiApp() {
       const id = randomBytes(16).toString('hex');
       const secret = randomBytes(32).toString('hex');
       const expiresAt = Date.now() + 15 * 60_000;
-      await captureRef(id).create({ workspaceId, uid: actor.uid, secretHash: captureHash(secret), expiresAt, status: 'waiting' });
+      const deviceId = req.params.deviceId;
+      const data = { workspaceId, uid: actor.uid, secretHash: captureHash(secret), expiresAt, status: 'waiting' };
+      if (deviceId !== undefined) {
+        if (!captureIdPattern.test(deviceId)) { res.status(400).json({ error: 'Equipamento inválido.' }); return; }
+        const created = await getWorkspaceDb().runTransaction(async tx => {
+          const device = await tx.get(embeddedRef(deviceId));
+          if (!device.exists || device.get('workspaceId') !== workspaceId || device.get('status') !== 'active') return false;
+          tx.create(captureRef(id), { ...data, embeddedDeviceId: deviceId });
+          return true;
+        });
+        if (!created) { res.status(404).json({ error: 'Equipamento inexistente ou revogado.' }); return; }
+      } else {
+        await captureRef(id).create(data);
+      }
       res.status(201).json({ id, secret, expiresAt });
     } catch {
       res.status(503).json({ error: 'Não foi possível iniciar a captura.' });
@@ -180,6 +264,16 @@ export function createApiApp() {
           !timingSafeEqual(Buffer.from(data.secretHash, 'hex'), Buffer.from(captureHash(secret), 'hex')) ||
           data.expiresAt <= Date.now() || data.status !== 'waiting') {
         res.status(403).json({ error: 'Código expirado, inválido ou já utilizado.' }); return;
+      }
+      const deviceSecret = req.get('x-embedded-secret') || '';
+      const deviceId = req.get('x-embedded-device') || '';
+      if (data.embeddedDeviceId) {
+        if (deviceId !== data.embeddedDeviceId || !captureIdPattern.test(deviceId) || !captureSecretPattern.test(deviceSecret) ||
+            !matchesDevice((await embeddedRef(deviceId).get()).data(), data.workspaceId, deviceSecret)) {
+          res.status(403).json({ error: 'Equipamento não autorizado.' }); return;
+        }
+      } else if (deviceId || deviceSecret) {
+        res.status(403).json({ error: 'Sessão não vinculada ao equipamento.' }); return;
       }
       res.locals.capture = data;
       next();
@@ -203,6 +297,10 @@ export function createApiApp() {
         const allowed = workspace.exists && (workspace.get('ownerId') === data.uid ||
           (member.get('status') === 'ativo' && captureWriter(member.get('role'))));
         if (!allowed || current.get('status') !== 'waiting' || current.get('expiresAt') <= Date.now()) return false;
+        if (data.embeddedDeviceId) {
+          const device = await tx.get(embeddedRef(data.embeddedDeviceId));
+          if (!matchesDevice(device.data(), data.workspaceId, req.get('x-embedded-secret') || '')) return false;
+        }
         tx.update(ref, { status: 'uploading' });
         return true;
       });
