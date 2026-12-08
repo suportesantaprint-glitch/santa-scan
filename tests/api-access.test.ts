@@ -66,3 +66,16 @@ test('cleanup rejects malformed JSON as a client error', async () => {
   });
   assert.equal(response.status, 400);
 });
+
+test('capture session creation requires credentials', async () => {
+  const response = await fetch(base + '/api/capture/sessions/ws1', { method: 'POST' });
+  assert.equal(response.status, 401);
+});
+test('capture inbox rejects invalid secret before parsing PDF', async () => {
+  const response = await fetch(base + '/api/capture/inbox/' + 'a'.repeat(32), { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: 'invalid' });
+  assert.equal(response.status, 401);
+});
+test('capture retrieval requires credentials', async () => {
+  const response = await fetch(base + '/api/capture/sessions/ws1/' + 'a'.repeat(32));
+  assert.equal(response.status, 401);
+});

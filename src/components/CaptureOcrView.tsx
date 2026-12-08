@@ -68,6 +68,9 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
   const [items, setItems] = useState<BatchItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [publishingId, setPublishingId] = useState<string | null>(null);
+  const [capturePair, setCapturePair] = useState<{ id: string; code: string; workspaceId: string } | null>(null);
+  const [captureMessage, setCaptureMessage] = useState('');
+  const [captureBusy, setCaptureBusy] = useState(false);
 
   const selectedItem = items.find((i) => i.localId === selectedId) || items[0] || null;
 
@@ -147,6 +150,11 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
 
   const handleFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    await queueFiles(files);
+  };
+
+  const queueFiles = async (files: File[]) => {
     if (files.length === 0) return;
 
     const newBatch: BatchItem[] = [];
@@ -196,11 +204,44 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
 
     setItems((prev) => [...newBatch, ...prev]);
     setSelectedId(newBatch[0].localId);
-    e.target.value = '';
-
     for (const item of newBatch) {
       void runOcrForItem(item);
     }
+  };
+
+  const captureAuth = async () => {
+    const user = auth.currentUser;
+    if (!user) throw new Error('Sessão expirada.');
+    return { Authorization: `Bearer ${await user.getIdToken()}` };
+  };
+
+  const pairDesktop = async () => {
+    setCaptureBusy(true);
+    setCapturePair(null);
+    try {
+      if (window.location.protocol !== 'https:') throw new Error('Pareamento disponível somente por HTTPS.');
+      const res = await fetch(`/api/capture/sessions/${workspaceId}`, { method: 'POST', headers: await captureAuth() });
+      if (!res.ok) throw new Error('Não foi possível gerar o código.');
+      const data = await res.json() as { id: string; secret: string };
+      setCapturePair({ id: data.id, workspaceId, code: `${window.location.origin}|${data.id}|${data.secret}` });
+      setCaptureMessage('Cole o código no Santa Capture. Ele vale por 15 minutos e recebe um PDF de até 3 MiB.');
+    } catch (err) { setCaptureMessage(err instanceof Error ? err.message : 'Falha no pareamento.'); }
+    finally { setCaptureBusy(false); }
+  };
+
+  const receiveDesktop = async () => {
+    if (!capturePair || capturePair.workspaceId !== workspaceId) return;
+    setCaptureBusy(true);
+    try {
+      const res = await fetch(`/api/capture/sessions/${workspaceId}/${capturePair.id}`, { headers: await captureAuth(), cache: 'no-store' });
+      if (res.status === 202) { setCaptureMessage('Aguardando envio pelo aplicativo.'); return; }
+      if (!res.ok || !res.headers.get('content-type')?.includes('application/pdf')) throw new Error('Captura indisponível ou expirada.');
+      const file = new File([await res.blob()], 'captura-' + Date.now() + '.pdf', { type: 'application/pdf' });
+      await queueFiles([file]);
+      setCapturePair(null);
+      setCaptureMessage('PDF recebido. Revise o OCR, pasta e tipo documental antes de publicar.');
+    } catch (err) { setCaptureMessage(err instanceof Error ? err.message : 'Falha ao receber PDF.'); }
+    finally { setCaptureBusy(false); }
   };
 
   const handlePublishItem = async (item: BatchItem) => {
@@ -310,6 +351,19 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
 
         </div>
       </div>
+
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+        <h3 className="text-sm font-semibold">Santa Capture — scanner local</h3>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={captureBusy} onClick={() => void pairDesktop()} className="rounded-lg px-3 py-2 bg-blue-700 text-white disabled:opacity-50">Gerar código de pareamento</button>
+          {capturePair?.workspaceId === workspaceId && <>
+            <button type="button" disabled={captureBusy} onClick={() => void navigator.clipboard.writeText(capturePair.code).then(() => setCaptureMessage('Código copiado.')).catch(() => setCaptureMessage('Copie o código manualmente.'))} className="rounded-lg px-3 py-2 border">Copiar código</button>
+            <button type="button" disabled={captureBusy} onClick={() => void receiveDesktop()} className="rounded-lg px-3 py-2 border">Receber PDF</button>
+            <input aria-label="Código temporário de captura" readOnly value={capturePair.code} className="w-full rounded-lg border p-2 text-xs" />
+          </>}
+        </div>
+        <p role="status" className="text-xs text-slate-500">{captureMessage}</p>
+      </section>
 
       {/* Batch Queue & Review Workbench */}
       {items.length === 0 ? (

@@ -1,0 +1,140 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { initializeApp, deleteApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
+import { createApiApp } from '../server';
+
+const projectId = 'demo-santa-capture';
+const databaseId = 'ai-studio-f1fb0f12-d9dc-4404-b301-c064093c50ee';
+const bucket = projectId + '.appspot.com';
+const workspace = 'workspace_test';
+const fixture = Buffer.from('%PDF-1.4\n% synthetic capture fixture\n%%EOF\n');
+let app: ReturnType<typeof initializeApp>;
+let db: ReturnType<typeof getFirestore>;
+let server: Server;
+let base: string;
+let operator: string;
+let other: string;
+let auditor: string;
+
+function auth(token: string) { return { Authorization: 'Bearer ' + token }; }
+
+async function createUser(uid: string, role: string): Promise<string> {
+  const email = uid + '@example.test';
+  const password = 'only-test-password-123';
+  await getAuth(app).createUser({ uid, email, password, emailVerified: true });
+  await db.doc('workspaces/' + workspace + '/members/' + uid).set({ status: 'ativo', role });
+  const res = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake-key', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, returnSecureToken: true }),
+  });
+  assert.equal(res.status, 200);
+  const data = await res.json() as { idToken: string };
+  assert.ok(data.idToken);
+  return data.idToken;
+}
+
+before(async () => {
+  // Fail closed: these tests must never run against a live Firebase project.
+  assert.equal(process.env.FIREBASE_PROJECT_ID, projectId);
+  assert.equal(process.env.FIREBASE_STORAGE_BUCKET, bucket);
+  assert.equal(process.env.FIRESTORE_DATABASE_ID, databaseId);
+  assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, '127.0.0.1:9099');
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8080');
+  assert.equal(process.env.FIREBASE_STORAGE_EMULATOR_HOST, '127.0.0.1:9199');
+  app = initializeApp({ projectId, storageBucket: bucket });
+  db = getFirestore(app, databaseId);
+  await db.doc('workspaces/' + workspace).set({ ownerId: 'test_owner' });
+  operator = await createUser('test_operator', 'operador');
+  other = await createUser('test_other', 'operador');
+  auditor = await createUser('test_auditor', 'auditor');
+  await new Promise<void>((resolve, reject) => {
+    server = createApiApp().listen(0, '127.0.0.1', resolve);
+    server.once('error', reject);
+  });
+  base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+});
+
+after(async () => {
+  if (server) {
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
+  }
+  if (app) await deleteApp(app);
+});
+
+interface Pair { id: string; secret: string; expiresAt: number }
+
+async function pair(): Promise<Pair> {
+  const res = await fetch(base + '/api/capture/sessions/' + workspace, { method: 'POST', headers: auth(operator) });
+  assert.equal(res.status, 201);
+  const data = await res.json() as Pair;
+  assert.match(data.id, /^[a-f0-9]{32}$/);
+  assert.match(data.secret, /^[a-f0-9]{64}$/);
+  return data;
+}
+function receive(id: string, token = operator) {
+  return fetch(base + '/api/capture/sessions/' + workspace + '/' + id, { headers: auth(token) });
+}
+function upload(p: Pair, payload = fixture, secret = p.secret) {
+  return fetch(base + '/api/capture/inbox/' + p.id, {
+    method: 'PUT', headers: { 'Content-Type': 'application/pdf', 'X-Capture-Secret': secret },
+    body: new Uint8Array(payload),
+  });
+}
+
+test('authenticated pairing receives exactly the uploaded PDF and rejects replay', async () => {
+  const p = await pair();
+  assert.equal((await receive(p.id)).status, 202);
+  assert.equal((await receive(p.id, other)).status, 404);
+  assert.equal((await upload(p, fixture, '0'.repeat(64))).status, 403);
+  assert.equal((await upload(p, Buffer.from('not a PDF'))).status, 400);
+  const responses = await Promise.all([upload(p), upload(p)]);
+  assert.equal(responses.filter(r => r.status === 201).length, 1);
+  assert.ok(responses.every(r => [201, 403, 409].includes(r.status)));
+  const received = await receive(p.id);
+  assert.equal(received.status, 200);
+  assert.match(received.headers.get('content-type') || '', /^application\/pdf/);
+  assert.deepEqual(Buffer.from(await received.arrayBuffer()), fixture);
+  assert.equal((await upload(p)).status, 403);
+  const saved = (await db.collection('captureSessions').doc(p.id).get()).data();
+  assert.equal(saved?.status, 'ready');
+  assert.equal(saved?.secret, undefined);
+  assert.notEqual(saved?.secretHash, p.secret);
+});
+
+test('auditors and unrelated workspaces cannot generate pairing codes', async () => {
+  assert.equal((await fetch(base + '/api/capture/sessions/' + workspace, { method: 'POST', headers: auth(auditor) })).status, 403);
+  assert.equal((await fetch(base + '/api/capture/sessions/other_workspace', { method: 'POST', headers: auth(operator) })).status, 403);
+});
+
+test('expired pairing is rejected for upload and retrieval', async () => {
+  const p = await pair();
+  await db.collection('captureSessions').doc(p.id).update({ expiresAt: Date.now() - 1000 });
+  assert.equal((await upload(p)).status, 403);
+  assert.equal((await receive(p.id)).status, 404);
+});
+
+test('suspending the operator invalidates the pending upload', async () => {
+  const p = await pair();
+  const member = db.doc('workspaces/' + workspace + '/members/test_operator');
+  await member.update({ status: 'suspenso' });
+  try {
+    assert.equal((await upload(p)).status, 409);
+    assert.equal((await receive(p.id)).status, 403);
+  } finally { await member.update({ status: 'ativo' }); }
+});
+
+
+test('oversized capture is rejected without consuming the pairing code', async () => {
+  const p = await pair();
+  const oversized = Buffer.alloc(3 * 1024 * 1024 + 1);
+  fixture.copy(oversized);
+  assert.equal((await upload(p, oversized)).status, 413);
+  assert.equal((await receive(p.id)).status, 202);
+  assert.equal((await upload(p)).status, 201);
+});

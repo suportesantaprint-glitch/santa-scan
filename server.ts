@@ -5,7 +5,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import multer from 'multer';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
@@ -136,6 +136,101 @@ export function createApiApp() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'santa-scan-api' });
+  });
+
+  // Temporary, one-file pairing sessions. The desktop never receives a Firebase credential.
+  const captureIdPattern = /^[a-f0-9]{32}$/;
+  const captureSecretPattern = /^[a-f0-9]{64}$/;
+  const captureHash = (value: string) => createHash('sha256').update(value).digest('hex');
+  const capturePath = (id: string) => `capture-inbox/${id}.pdf`;
+  const captureRef = (id: string) => getWorkspaceDb().collection('captureSessions').doc(id);
+  const captureWriter = (role: string) => ['admin', 'gestor', 'operador'].includes(role);
+  const captureHeaders = (res: Response) => res.set('Cache-Control', 'no-store');
+
+  app.post('/api/capture/sessions/:workspaceId', async (req, res) => {
+    captureHeaders(res);
+    const { workspaceId } = req.params;
+    if (!SAFE_ID.test(workspaceId)) { res.status(400).json({ error: 'Workspace inválido.' }); return; }
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
+    if (!captureWriter(actor.role)) { res.status(403).json({ error: 'Perfil sem permissão de captura.' }); return; }
+    try {
+      const id = randomBytes(16).toString('hex');
+      const secret = randomBytes(32).toString('hex');
+      const expiresAt = Date.now() + 15 * 60_000;
+      await captureRef(id).create({ workspaceId, uid: actor.uid, secretHash: captureHash(secret), expiresAt, status: 'waiting' });
+      res.status(201).json({ id, secret, expiresAt });
+    } catch {
+      res.status(503).json({ error: 'Não foi possível iniciar a captura.' });
+    }
+  });
+
+  app.put('/api/capture/inbox/:id', async (req, res, next) => {
+    captureHeaders(res);
+    const { id } = req.params;
+    const secret = req.get('x-capture-secret') || '';
+    if (!captureIdPattern.test(id) || !captureSecretPattern.test(secret)) {
+      res.status(401).json({ error: 'Código de captura inválido.' }); return;
+    }
+    if (!req.is('application/pdf')) { res.status(415).json({ error: 'Envie um PDF.' }); return; }
+    try {
+      const snap = await captureRef(id).get();
+      const data = snap.data();
+      if (!data || typeof data.secretHash !== 'string' || !captureSecretPattern.test(data.secretHash) ||
+          !timingSafeEqual(Buffer.from(data.secretHash, 'hex'), Buffer.from(captureHash(secret), 'hex')) ||
+          data.expiresAt <= Date.now() || data.status !== 'waiting') {
+        res.status(403).json({ error: 'Código expirado, inválido ou já utilizado.' }); return;
+      }
+      res.locals.capture = data;
+      next();
+    } catch { res.status(503).json({ error: 'Captura indisponível.' }); }
+  }, express.raw({ type: 'application/pdf', limit: 3 * 1024 * 1024, inflate: false }), async (req, res) => {
+    const { id } = req.params;
+    const data = res.locals.capture;
+    const buffer = req.body;
+    if (!Buffer.isBuffer(buffer) || buffer.length < 5 || buffer.subarray(0, 5).toString() !== '%PDF-') {
+      res.status(400).json({ error: 'PDF inválido.' }); return;
+    }
+    try {
+      const db = getWorkspaceDb();
+      const ref = captureRef(id);
+      const claimed = await db.runTransaction(async tx => {
+        const current = await tx.get(ref);
+        const [workspace, member] = await Promise.all([
+          tx.get(db.doc(`workspaces/${data.workspaceId}`)),
+          tx.get(db.doc(`workspaces/${data.workspaceId}/members/${data.uid}`)),
+        ]);
+        const allowed = workspace.exists && (workspace.get('ownerId') === data.uid ||
+          (member.get('status') === 'ativo' && captureWriter(member.get('role'))));
+        if (!allowed || current.get('status') !== 'waiting' || current.get('expiresAt') <= Date.now()) return false;
+        tx.update(ref, { status: 'uploading' });
+        return true;
+      });
+      if (!claimed) { res.status(409).json({ error: 'Captura não autorizada ou já utilizada.' }); return; }
+      await getStorageBucket().file(capturePath(id)).save(buffer, {
+        resumable: false, preconditionOpts: { ifGenerationMatch: 0 }, metadata: { contentType: 'application/pdf' },
+      });
+      await ref.update({ status: 'ready', size: buffer.length });
+      res.status(201).json({ received: true });
+    } catch { res.status(503).json({ error: 'Falha ao receber PDF. Gere um novo código.' }); }
+  });
+
+  app.get('/api/capture/sessions/:workspaceId/:id', async (req, res) => {
+    captureHeaders(res);
+    const { workspaceId, id } = req.params;
+    if (!SAFE_ID.test(workspaceId) || !captureIdPattern.test(id)) { res.status(400).json({ error: 'Captura inválida.' }); return; }
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
+    if (!captureWriter(actor.role)) { res.status(403).json({ error: 'Perfil sem permissão de captura.' }); return; }
+    try {
+      const data = (await captureRef(id).get()).data();
+      if (!data || data.uid !== actor.uid || data.workspaceId !== workspaceId || data.expiresAt <= Date.now()) {
+        res.status(404).json({ error: 'Captura inexistente ou expirada.' }); return;
+      }
+      if (data.status !== 'ready') { res.status(202).json({ status: data.status }); return; }
+      const [pdf] = await getStorageBucket().file(capturePath(id)).download();
+      res.type('application/pdf').set('Content-Disposition', 'attachment; filename="captura.pdf"').send(pdf);
+    } catch { res.status(503).json({ error: 'Não foi possível recuperar o PDF.' }); }
   });
 
   app.post(
