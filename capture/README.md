@@ -6,7 +6,9 @@ Utilitário local de digitalização (primeira etapa). Usa o NAPS2 Console insta
 
 - Rust 1.85+ para compilar.
 - NAPS2 instalado e drivers do scanner disponíveis no computador.
-- Windows: WIA/TWAIN/eSCL; Linux: SANE/eSCL; macOS: Apple/eSCL, conforme drivers suportados pelo mecanismo.
+- Windows (plataforma prioritária): WIA/TWAIN/eSCL.
+- Linux (plataforma secundária): SANE/eSCL.
+- macOS: fora do escopo de CI, releases e homologação atual; o mecanismo pode oferecer suporte Apple/eSCL, sem garantia pelo Santa Capture.
 - Configure a variável de ambiente `SANTA_CAPTURE_ENGINE` com o caminho completo do NAPS2 Console se não estiver no PATH.
 
 ## Uso
