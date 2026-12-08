@@ -1,0 +1,316 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Operational non-PII profile of a Santa Scan user.",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "gestor", "operador", "auditor"] },
+        "department": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "activeWorkspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["displayName", "role", "department", "activeWorkspaceId", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Strictly isolated PII for a Santa Scan user.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "createdAt", "updatedAt"]
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Enterprise tenant container for Santa Scan ECM/BPM.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "cnpj": { "type": "string", "minLength": 0, "maxLength": 24 },
+        "plan": { "type": "string", "enum": ["Enterprise", "Corporativo", "Essencial"] },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "plan", "ownerId", "createdAt", "updatedAt"]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "RBAC membership entry for a workspace.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "gestor", "operador", "auditor"] },
+        "department": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["ativo", "suspenso"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "userId", "displayName", "role", "department", "status", "createdAt", "updatedAt"]
+    },
+    "Folder": {
+      "title": "Folder",
+      "description": "GED cabinet or folder in taxonomy hierarchy.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "parentId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "department": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "retentionPolicyId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "accessRoles": { "type": "array" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "name", "parentId", "department", "accessRoles", "ownerId", "createdAt", "updatedAt"]
+    },
+    "RetentionPolicy": {
+      "title": "RetentionPolicy",
+      "description": "Temporalidade and archival retention rule.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "currentYears": { "type": "integer" },
+        "intermediateYears": { "type": "integer" },
+        "finalDestination": { "type": "string", "enum": ["eliminacao", "guarda_permanente"] },
+        "legalBasis": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "code", "name", "currentYears", "intermediateYears", "finalDestination", "ownerId", "createdAt", "updatedAt"]
+    },
+    "DocumentType": {
+      "title": "DocumentType",
+      "description": "Document classification type and index field schema.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "retentionPolicyId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "fields": { "type": "array" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "code", "name", "fields", "ownerId", "createdAt", "updatedAt"]
+    },
+    "DocumentRecord": {
+      "title": "DocumentRecord",
+      "description": "Managed ECM/GED document with OCR text, indexing metadata, versioning and lock status.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "folderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docTypeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docTypeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "fileSize": { "type": "integer" },
+        "ocrText": { "type": "string", "minLength": 0, "maxLength": 20000 },
+        "summary": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "metadata": { "type": "object" },
+        "tags": { "type": "array" },
+        "version": { "type": "integer" },
+        "status": { "type": "string", "enum": ["rascunho", "indexado", "em_fluxo", "aprovado", "assinado", "arquivado", "expurgo"] },
+        "checkedOutBy": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "checkedOutByName": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "retentionUntil": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "signatureStatus": { "type": "string", "enum": ["nao_requerida", "pendente", "assinado"] },
+        "sha256": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "folderId", "docTypeId", "docTypeName", "code", "title", "fileName", "mimeType", "fileSize", "ocrText", "metadata", "tags", "version", "status", "checkedOutBy", "checkedOutByName", "signatureStatus", "sha256", "ownerId", "ownerName", "createdAt", "updatedAt"]
+    },
+    "DocumentVersion": {
+      "title": "DocumentVersion",
+      "description": "Immutable version snapshot for a document.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "versionNumber": { "type": "integer" },
+        "notes": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "fileSize": { "type": "integer" },
+        "sha256": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "docId", "versionNumber", "notes", "fileName", "fileSize", "sha256", "authorId", "authorName", "createdAt"]
+    },
+    "DocumentComment": {
+      "title": "DocumentComment",
+      "description": "Collaborative annotation on a document.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "docId", "authorId", "authorName", "content", "createdAt"]
+    },
+    "WorkflowDefinition": {
+      "title": "WorkflowDefinition",
+      "description": "BPM workflow template with ordered stages and SLAs.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "docTypeId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "steps": { "type": "array" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "code", "name", "active", "steps", "ownerId", "createdAt", "updatedAt"]
+    },
+    "WorkflowInstance": {
+      "title": "WorkflowInstance",
+      "description": "Active or completed BPM process instance.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workflowId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workflowName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "docId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docTitle": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "docCode": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "protocol": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "currentStepIndex": { "type": "integer" },
+        "currentStepName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "currentAssigneeRole": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["em_andamento", "aprovado", "reprovado", "devolvido", "cancelado"] },
+        "priority": { "type": "string", "enum": ["baixa", "normal", "alta", "urgente"] },
+        "slaHours": { "type": "integer" },
+        "history": { "type": "array" },
+        "requesterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requesterName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "workflowId", "workflowName", "docId", "docTitle", "docCode", "protocol", "currentStepIndex", "currentStepName", "currentAssigneeRole", "status", "priority", "slaHours", "history", "requesterId", "requesterName", "createdAt", "updatedAt"]
+    },
+    "SignatureRequest": {
+      "title": "SignatureRequest",
+      "description": "Electronic or ICP-Brasil digital signature envelope.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docTitle": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "docCode": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "docSha256": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "signatureType": { "type": "string", "enum": ["eletronica_avancada", "icp_brasil_a1", "icp_brasil_a3"] },
+        "status": { "type": "string", "enum": ["pendente", "assinado", "recusado"] },
+        "signers": { "type": "array" },
+        "certificateSubject": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "signedHash": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "requesterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requesterName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "docId", "docTitle", "docCode", "docSha256", "signatureType", "status", "signers", "requesterId", "requesterName", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable compliance audit trail event.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entityType": { "type": "string", "enum": ["documento", "pasta", "fluxo", "assinatura", "temporalidade", "membro", "workspace"] },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "entityTitle": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "details": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "entityType", "entityId", "entityTitle", "action", "details", "actorId", "actorName", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Non-PII operational profile per authenticated user."
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII document for user email."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Organization workspace tenant."
+    },
+    "/workspaces/{workspaceId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Workspace member roles and department permissions."
+    },
+    "/workspaces/{workspaceId}/folders/{folderId}": {
+      "schema": { "$ref": "#/entities/Folder" },
+      "description": "GED folders and cabinets."
+    },
+    "/workspaces/{workspaceId}/retentionPolicies/{policyId}": {
+      "schema": { "$ref": "#/entities/RetentionPolicy" },
+      "description": "Document retention and temporalidade rules."
+    },
+    "/workspaces/{workspaceId}/docTypes/{docTypeId}": {
+      "schema": { "$ref": "#/entities/DocumentType" },
+      "description": "Document types and metadata index schemas."
+    },
+    "/workspaces/{workspaceId}/documents/{docId}": {
+      "schema": { "$ref": "#/entities/DocumentRecord" },
+      "description": "Electronic documents managed in Santa Scan GED."
+    },
+    "/workspaces/{workspaceId}/documents/{docId}/versions/{versionId}": {
+      "schema": { "$ref": "#/entities/DocumentVersion" },
+      "description": "Immutable version history entries for a document."
+    },
+    "/workspaces/{workspaceId}/documents/{docId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/DocumentComment" },
+      "description": "Annotations and comments on a document."
+    },
+    "/workspaces/{workspaceId}/workflows/{workflowId}": {
+      "schema": { "$ref": "#/entities/WorkflowDefinition" },
+      "description": "BPM workflow templates."
+    },
+    "/workspaces/{workspaceId}/workflowInstances/{instanceId}": {
+      "schema": { "$ref": "#/entities/WorkflowInstance" },
+      "description": "Running and completed BPM process instances."
+    },
+    "/workspaces/{workspaceId}/signatureRequests/{sigId}": {
+      "schema": { "$ref": "#/entities/SignatureRequest" },
+      "description": "Digital and electronic signature envelopes."
+    },
+    "/workspaces/{workspaceId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable compliance audit logs."
+    }
+  }
+}

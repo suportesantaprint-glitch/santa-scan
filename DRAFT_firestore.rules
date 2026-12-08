@@ -1,0 +1,660 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Primitive Helpers (Phase 3)
+    // =========================================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == "suporte.santaprint@gmail.com";
+    }
+
+    function isGlobalAdmin() {
+      return isVerified() && (
+        isBootstrappedAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isNonEmptyStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    // Master Gate: Workspace RBAC membership lookup
+    function memberPath(workspaceId, uid) {
+      return /databases/$(database)/documents/workspaces/$(workspaceId)/members/$(uid);
+    }
+
+    function isWorkspaceMember(workspaceId) {
+      return isVerified() &&
+        exists(memberPath(workspaceId, request.auth.uid)) &&
+        get(memberPath(workspaceId, request.auth.uid)).data.status == 'ativo';
+    }
+
+    function isWorkspaceManager(workspaceId) {
+      return isVerified() &&
+        exists(memberPath(workspaceId, request.auth.uid)) &&
+        get(memberPath(workspaceId, request.auth.uid)).data.status == 'ativo' &&
+        get(memberPath(workspaceId, request.auth.uid)).data.role in ['admin', 'gestor'];
+    }
+
+    function isWorkspaceAdmin(workspaceId) {
+      return isVerified() &&
+        exists(memberPath(workspaceId, request.auth.uid)) &&
+        get(memberPath(workspaceId, request.auth.uid)).data.status == 'ativo' &&
+        get(memberPath(workspaceId, request.auth.uid)).data.role == 'admin';
+    }
+
+    function canWriteWorkspaceData(workspaceId) {
+      return isVerified() &&
+        exists(memberPath(workspaceId, request.auth.uid)) &&
+        get(memberPath(workspaceId, request.auth.uid)).data.status == 'ativo' &&
+        get(memberPath(workspaceId, request.auth.uid)).data.role in ['admin', 'gestor', 'operador'];
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Pillar 2)
+    // =========================================================================
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['displayName', 'role', 'department', 'activeWorkspaceId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['displayName', 'role', 'department', 'activeWorkspaceId', 'createdAt', 'updatedAt']) &&
+        isNonEmptyStr(data.displayName, 1, 120) &&
+        data.role in ['admin', 'gestor', 'operador', 'auditor'] &&
+        isNonEmptyStr(data.department, 1, 80) &&
+        isValidId(data.activeWorkspaceId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['email', 'createdAt', 'updatedAt']) &&
+        isNonEmptyStr(data.email, 3, 254) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminDoc(data) {
+      return data.keys().hasAll(['email', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'grantedBy', 'createdAt']) &&
+        isNonEmptyStr(data.email, 3, 254) &&
+        isValidId(data.grantedBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidWorkspace(data) {
+      return data.keys().hasAll(['name', 'cnpj', 'plan', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'cnpj', 'plan', 'ownerId', 'createdAt', 'updatedAt']) &&
+        isNonEmptyStr(data.name, 2, 120) &&
+        isOptStr(data.cnpj, 24) &&
+        data.plan in ['Enterprise', 'Corporativo', 'Essencial'] &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceMember(data, workspaceId) {
+      return data.keys().hasAll(['workspaceId', 'userId', 'displayName', 'role', 'department', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'userId', 'displayName', 'role', 'department', 'status', 'createdAt', 'updatedAt']) &&
+        data.workspaceId == workspaceId &&
+        isValidId(data.userId) &&
+        isNonEmptyStr(data.displayName, 1, 120) &&
+        data.role in ['admin', 'gestor', 'operador', 'auditor'] &&
+        isNonEmptyStr(data.department, 1, 80) &&
+        data.status in ['ativo', 'suspenso'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFolder(data, workspaceId) {
+      return data.keys().hasAll(['workspaceId', 'name', 'parentId', 'department', 'retentionPolicyId', 'accessRoles', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'name', 'parentId', 'department', 'retentionPolicyId', 'accessRoles', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.workspaceId == workspaceId &&
+        isNonEmptyStr(data.name, 1, 120) &&
+        isOptStr(data.parentId, 128) &&
+        isNonEmptyStr(data.department, 1, 80) &&
+        isOptStr(data.retentionPolicyId, 128) &&
+        data.accessRoles is list &&
+        data.accessRoles.size() >= 1 &&
+        data.accessRoles.size() <= 4 &&
+        data.accessRoles[0] is string &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRetentionPolicy(data, workspaceId) {
+      return data.keys().hasAll(['workspaceId', 'code', 'name', 'currentYears', 'intermediateYears', 'finalDestination', 'legalBasis', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'code', 'name', 'currentYears', 'intermediateYears', 'finalDestination', 'legalBasis', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.workspaceId == workspaceId &&
+        isNonEmptyStr(data.code, 1, 32) &&
+        isNonEmptyStr(data.name, 1, 120) &&
+        data.currentYears is int && data.currentYears >= 0 && data.currentYears <= 100 &&
+        data.intermediateYears is int && data.intermediateYears >= 0 && data.intermediateYears <= 100 &&
+        data.finalDestination in ['eliminacao', 'guarda_permanente'] &&
+        isOptStr(data.legalBasis, 240) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDocumentType(data, workspaceId) {
+      return data.keys().hasAll(['workspaceId', 'code', 'name', 'description', 'retentionPolicyId', 'fields', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'code', 'name', 'description', 'retentionPolicyId', 'fields', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.workspaceId == workspaceId &&
+        isNonEmptyStr(data.code, 1, 32) &&
+        isNonEmptyStr(data.name, 1, 120) &&
+        isOptStr(data.description, 300) &&
+        isOptStr(data.retentionPolicyId, 128) &&
+        data.fields is list &&
+        data.fields.size() <= 15 &&
+        (data.fields.size() == 0 || data.fields[0] is map) &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDocumentRecord(data, workspaceId) {
+      return data.keys().hasAll(['workspaceId', 'folderId', 'docTypeId', 'docTypeName', 'code', 'title', 'fileName', 'mimeType', 'fileSize', 'ocrText', 'summary', 'metadata', 'tags', 'version', 'status', 'checkedOutBy', 'checkedOutByName', 'retentionUntil', 'signatureStatus', 'sha256', 'ownerId', 'ownerName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'folderId', 'docTypeId', 'docTypeName', 'code', 'title', 'fileName', 'mimeType', 'fileSize', 'ocrText', 'summary', 'metadata', 'tags', 'version', 'status', 'checkedOutBy', 'checkedOutByName', 'retentionUntil', 'signatureStatus', 'sha256', 'ownerId', 'ownerName', 'createdAt', 'updatedAt']) &&
+        data.workspaceId == workspaceId &&
+        isValidId(data.folderId) &&
+        isValidId(data.docTypeId) &&
+        isNonEmptyStr(data.docTypeName, 1, 120) &&
+        isNonEmptyStr(data.code, 1, 48) &&
+        isNonEmptyStr(data.title, 1, 200) &&
+        isNonEmptyStr(data.fileName, 1, 200) &&
+        isNonEmptyStr(data.mimeType, 1, 100) &&
+        data.fileSize is int && data.fileSize >= 0 && data.fileSize <= 104857600 &&
+        isOptStr(data.ocrText, 20000) &&
+        isOptStr(data.summary, 1000) &&
+        data.metadata is map &&
+        data.tags is list &&
+        data.tags.size() <= 10 &&
+        (data.tags.size() == 0 || data.tags[0] is string) &&
+        data.version is int && data.version >= 1 && data.version <= 999 &&
+        data.status in ['rascunho', 'indexado', 'em_fluxo', 'aprovado', 'assinado', 'arquivado', 'expurgo'] &&
+        isOptStr(data.checkedOutBy, 128) &&
+        isOptStr(data.checkedOutByName, 120) &&
+        isOptStr(data.retentionUntil, 40) &&
+        data.signatureStatus in ['nao_requerida', 'pendente', 'assinado'] &&
+        isNonEmptyStr(data.sha256, 8, 128) &&
+        isValidId(data.ownerId) &&
+        isNonEmptyStr(data.ownerName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDocumentVersion(data, workspaceId, docId) {
+      return data.keys().hasAll(['workspaceId', 'docId', 'versionNumber', 'notes', 'fileName', 'fileSize', 'sha256', 'authorId', 'authorName', 'createdAt']) &&
+        data.keys().hasOnly(['workspaceId', 'docId', 'versionNumber', 'notes', 'fileName', 'fileSize', 'sha256', 'authorId', 'authorName', 'createdAt']) &&
+        data.workspaceId == workspaceId &&
+        data.docId == docId &&
+        data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 999 &&
+        isNonEmptyStr(data.notes, 1, 400) &&
+        isNonEmptyStr(data.fileName, 1, 200) &&
+        data.fileSize is int && data.fileSize >= 0 && data.fileSize <= 104857600 &&
+        isNonEmptyStr(data.sha256, 8, 128) &&
+        isValidId(data.authorId) &&
+        isNonEmptyStr(data.authorName, 1, 120) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDocumentComment(data, workspaceId, docId) {
+      return data.keys().hasAll(['workspaceId', 'docId', 'authorId', 'authorName', 'content', 'createdAt']) &&
+        data.keys().hasOnly(['workspaceId', 'docId', 'authorId', 'authorName', 'content', 'createdAt']) &&
+        data.workspaceId == workspaceId &&
+        data.docId == docId &&
+        isValidId(data.authorId) &&
+        isNonEmptyStr(data.authorName, 1, 120) &&
+        isNonEmptyStr(data.content, 1, 1000) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidWorkflowDefinition(data, workspaceId) {
+      return data.keys().hasAll(['workspaceId', 'code', 'name', 'description', 'docTypeId', 'active', 'steps', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'code', 'name', 'description', 'docTypeId', 'active', 'steps', 'ownerId', 'createdAt', 'updatedAt']) &&
+        data.workspaceId == workspaceId &&
+        isNonEmptyStr(data.code, 1, 32) &&
+        isNonEmptyStr(data.name, 1, 120) &&
+        isOptStr(data.description, 400) &&
+        isOptStr(data.docTypeId, 128) &&
+        data.active is bool &&
+        data.steps is list &&
+        data.steps.size() >= 1 &&
+        data.steps.size() <= 12 &&
+        data.steps[0] is map &&
+        isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkflowInstance(data, workspaceId) {
+      return data.keys().hasAll(['workspaceId', 'workflowId', 'workflowName', 'docId', 'docTitle', 'docCode', 'protocol', 'currentStepIndex', 'currentStepName', 'currentAssigneeRole', 'status', 'priority', 'slaHours', 'history', 'requesterId', 'requesterName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'workflowId', 'workflowName', 'docId', 'docTitle', 'docCode', 'protocol', 'currentStepIndex', 'currentStepName', 'currentAssigneeRole', 'status', 'priority', 'slaHours', 'history', 'requesterId', 'requesterName', 'createdAt', 'updatedAt']) &&
+        data.workspaceId == workspaceId &&
+        isValidId(data.workflowId) &&
+        isNonEmptyStr(data.workflowName, 1, 120) &&
+        isValidId(data.docId) &&
+        isNonEmptyStr(data.docTitle, 1, 200) &&
+        isNonEmptyStr(data.docCode, 1, 48) &&
+        isNonEmptyStr(data.protocol, 1, 48) &&
+        data.currentStepIndex is int && data.currentStepIndex >= 0 && data.currentStepIndex <= 12 &&
+        isNonEmptyStr(data.currentStepName, 1, 120) &&
+        data.currentAssigneeRole in ['admin', 'gestor', 'operador', 'auditor'] &&
+        data.status in ['em_andamento', 'aprovado', 'reprovado', 'devolvido', 'cancelado'] &&
+        data.priority in ['baixa', 'normal', 'alta', 'urgente'] &&
+        data.slaHours is int && data.slaHours >= 1 && data.slaHours <= 720 &&
+        data.history is list &&
+        data.history.size() <= 30 &&
+        (data.history.size() == 0 || data.history[0] is map) &&
+        isValidId(data.requesterId) &&
+        isNonEmptyStr(data.requesterName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSignatureRequest(data, workspaceId) {
+      return data.keys().hasAll(['workspaceId', 'docId', 'docTitle', 'docCode', 'docSha256', 'signatureType', 'status', 'signers', 'certificateSubject', 'signedHash', 'requesterId', 'requesterName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'docId', 'docTitle', 'docCode', 'docSha256', 'signatureType', 'status', 'signers', 'certificateSubject', 'signedHash', 'requesterId', 'requesterName', 'createdAt', 'updatedAt']) &&
+        data.workspaceId == workspaceId &&
+        isValidId(data.docId) &&
+        isNonEmptyStr(data.docTitle, 1, 200) &&
+        isNonEmptyStr(data.docCode, 1, 48) &&
+        isNonEmptyStr(data.docSha256, 8, 128) &&
+        data.signatureType in ['eletronica_avancada', 'icp_brasil_a1', 'icp_brasil_a3'] &&
+        data.status in ['pendente', 'assinado', 'recusado'] &&
+        data.signers is list &&
+        data.signers.size() >= 1 &&
+        data.signers.size() <= 10 &&
+        data.signers[0] is map &&
+        isOptStr(data.certificateSubject, 200) &&
+        isOptStr(data.signedHash, 128) &&
+        isValidId(data.requesterId) &&
+        isNonEmptyStr(data.requesterName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data, workspaceId) {
+      return data.keys().hasAll(['workspaceId', 'entityType', 'entityId', 'entityTitle', 'action', 'details', 'actorId', 'actorName', 'createdAt']) &&
+        data.keys().hasOnly(['workspaceId', 'entityType', 'entityId', 'entityTitle', 'action', 'details', 'actorId', 'actorName', 'createdAt']) &&
+        data.workspaceId == workspaceId &&
+        data.entityType in ['documento', 'pasta', 'fluxo', 'assinatura', 'temporalidade', 'membro', 'workspace'] &&
+        isNonEmptyStr(data.entityId, 1, 128) &&
+        isNonEmptyStr(data.entityTitle, 1, 200) &&
+        isNonEmptyStr(data.action, 1, 80) &&
+        isOptStr(data.details, 500) &&
+        isValidId(data.actorId) &&
+        isNonEmptyStr(data.actorName, 1, 120) &&
+        data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collections (Phase 4)
+    // =========================================================================
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isGlobalAdmin());
+      allow list: if isGlobalAdmin();
+      allow create: if isValidId(adminId) &&
+        isValidAdminDoc(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().grantedBy == request.auth.uid &&
+        (isGlobalAdmin() || (isBootstrappedAdmin() && adminId == request.auth.uid));
+      allow update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isGlobalAdmin());
+      allow list: if isGlobalAdmin();
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().role == 'operador' || isBootstrappedAdmin());
+      allow update: if isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'activeWorkspaceId', 'updatedAt']) && incoming().role == existing().role) ||
+          isGlobalAdmin()
+        );
+      allow delete: if false;
+
+      match /private/info {
+        allow get: if isValidId(userId) && (isOwner(userId) || isGlobalAdmin());
+        allow create: if isValidId(userId) &&
+          isOwner(userId) &&
+          isValidUserPrivateInfo(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) &&
+          isOwner(userId) &&
+          isValidUserPrivateInfo(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if false;
+      }
+    }
+
+    match /workspaces/{workspaceId} {
+      allow get: if isValidId(workspaceId) && (isWorkspaceMember(workspaceId) || (isVerified() && existing().ownerId == request.auth.uid) || isGlobalAdmin());
+      allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isGlobalAdmin());
+      allow create: if isValidId(workspaceId) &&
+        isVerified() &&
+        isValidWorkspace(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(workspaceId) &&
+        isValidWorkspace(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isWorkspaceAdmin(workspaceId) || isGlobalAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'cnpj', 'plan', 'updatedAt']);
+      allow delete: if false;
+
+      // Members RBAC
+      match /members/{memberId} {
+        allow get: if isValidId(workspaceId) && isValidId(memberId) && (isWorkspaceMember(workspaceId) || isOwner(memberId) || isGlobalAdmin());
+        allow list: if isVerified() && resource.data.workspaceId == workspaceId && isWorkspaceMember(workspaceId);
+        allow create: if isValidId(workspaceId) && isValidId(memberId) &&
+          isVerified() &&
+          isValidWorkspaceMember(incoming(), workspaceId) &&
+          incoming().userId == memberId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            (
+              memberId == request.auth.uid &&
+              (
+                (exists(/databases/$(database)/documents/workspaces/$(workspaceId)) && get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid) ||
+                (existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)) && getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid)
+              ) &&
+              incoming().role == 'admin'
+            ) ||
+            isWorkspaceAdmin(workspaceId) ||
+            isGlobalAdmin()
+          );
+        allow update: if isValidId(workspaceId) && isValidId(memberId) &&
+          isValidWorkspaceMember(incoming(), workspaceId) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isWorkspaceAdmin(workspaceId) || isGlobalAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'department', 'status', 'updatedAt']);
+        allow delete: if isValidId(workspaceId) && isValidId(memberId) && (isWorkspaceAdmin(workspaceId) || isGlobalAdmin()) && memberId != request.auth.uid;
+      }
+
+      // Folders (GED Taxonomy)
+      match /folders/{folderId} {
+        allow get: if isValidId(workspaceId) && isValidId(folderId) && isWorkspaceMember(workspaceId);
+        allow list: if isVerified() && resource.data.workspaceId == workspaceId && isWorkspaceMember(workspaceId);
+        allow create: if isValidId(workspaceId) && isValidId(folderId) &&
+          isVerified() &&
+          isValidFolder(incoming(), workspaceId) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          canWriteWorkspaceData(workspaceId);
+        allow update: if isValidId(workspaceId) && isValidId(folderId) &&
+          isValidFolder(incoming(), workspaceId) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isWorkspaceManager(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'parentId', 'department', 'retentionPolicyId', 'accessRoles', 'updatedAt']);
+        allow delete: if isValidId(workspaceId) && isValidId(folderId) && isWorkspaceManager(workspaceId);
+      }
+
+      // Retention Policies (Tabela de Temporalidade)
+      match /retentionPolicies/{policyId} {
+        allow get: if isValidId(workspaceId) && isValidId(policyId) && isWorkspaceMember(workspaceId);
+        allow list: if isVerified() && resource.data.workspaceId == workspaceId && isWorkspaceMember(workspaceId);
+        allow create: if isValidId(workspaceId) && isValidId(policyId) &&
+          isVerified() &&
+          isValidRetentionPolicy(incoming(), workspaceId) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          canWriteWorkspaceData(workspaceId);
+        allow update: if isValidId(workspaceId) && isValidId(policyId) &&
+          isValidRetentionPolicy(incoming(), workspaceId) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isWorkspaceManager(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'currentYears', 'intermediateYears', 'finalDestination', 'legalBasis', 'updatedAt']);
+        allow delete: if isValidId(workspaceId) && isValidId(policyId) && isWorkspaceManager(workspaceId);
+      }
+
+      // Document Types & Index Schemas
+      match /docTypes/{docTypeId} {
+        allow get: if isValidId(workspaceId) && isValidId(docTypeId) && isWorkspaceMember(workspaceId);
+        allow list: if isVerified() && resource.data.workspaceId == workspaceId && isWorkspaceMember(workspaceId);
+        allow create: if isValidId(workspaceId) && isValidId(docTypeId) &&
+          isVerified() &&
+          isValidDocumentType(incoming(), workspaceId) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          canWriteWorkspaceData(workspaceId);
+        allow update: if isValidId(workspaceId) && isValidId(docTypeId) &&
+          isValidDocumentType(incoming(), workspaceId) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isWorkspaceManager(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'description', 'retentionPolicyId', 'fields', 'updatedAt']);
+        allow delete: if isValidId(workspaceId) && isValidId(docTypeId) && isWorkspaceManager(workspaceId);
+      }
+
+      // Documents (GED Core)
+      match /documents/{docId} {
+        allow get: if isValidId(workspaceId) && isValidId(docId) && isWorkspaceMember(workspaceId);
+        allow list: if isVerified() && resource.data.workspaceId == workspaceId && isWorkspaceMember(workspaceId);
+        allow create: if isValidId(workspaceId) && isValidId(docId) &&
+          isVerified() &&
+          isValidDocumentRecord(incoming(), workspaceId) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          canWriteWorkspaceData(workspaceId) &&
+          (
+            exists(/databases/$(database)/documents/workspaces/$(workspaceId)/folders/$(incoming().folderId)) ||
+            existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/folders/$(incoming().folderId))
+          );
+        allow update: if isValidId(workspaceId) && isValidId(docId) &&
+          isValidDocumentRecord(incoming(), workspaceId) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (existing().status != 'expurgo' || isWorkspaceAdmin(workspaceId)) &&
+          canWriteWorkspaceData(workspaceId) &&
+          (
+            // Action: Check-out (lock document)
+            (
+              existing().checkedOutBy == '' &&
+              incoming().checkedOutBy == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['checkedOutBy', 'checkedOutByName', 'updatedAt'])
+            ) ||
+            // Action: Check-in / Publish new version / Edit metadata (must hold lock or document unlocked)
+            (
+              (existing().checkedOutBy == '' || existing().checkedOutBy == request.auth.uid || isWorkspaceManager(workspaceId)) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['folderId', 'docTypeId', 'docTypeName', 'title', 'fileName', 'mimeType', 'fileSize', 'ocrText', 'summary', 'metadata', 'tags', 'version', 'status', 'checkedOutBy', 'checkedOutByName', 'retentionUntil', 'signatureStatus', 'sha256', 'updatedAt'])
+            ) ||
+            // Action: BPM status / Signature status transition
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'signatureStatus', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(workspaceId) && isValidId(docId) && isWorkspaceAdmin(workspaceId);
+
+        match /versions/{versionId} {
+          allow get: if isValidId(workspaceId) && isValidId(docId) && isValidId(versionId) && isWorkspaceMember(workspaceId);
+          allow list: if isVerified() && resource.data.workspaceId == workspaceId && resource.data.docId == docId && isWorkspaceMember(workspaceId);
+          allow create: if isValidId(workspaceId) && isValidId(docId) && isValidId(versionId) &&
+            isVerified() &&
+            isValidDocumentVersion(incoming(), workspaceId, docId) &&
+            incoming().authorId == request.auth.uid &&
+            incoming().createdAt == request.time &&
+            canWriteWorkspaceData(workspaceId) &&
+            (
+              exists(/databases/$(database)/documents/workspaces/$(workspaceId)/documents/$(docId)) ||
+              existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/documents/$(docId))
+            );
+          allow update, delete: if false;
+        }
+
+        match /comments/{commentId} {
+          allow get: if isValidId(workspaceId) && isValidId(docId) && isValidId(commentId) && isWorkspaceMember(workspaceId);
+          allow list: if isVerified() && resource.data.workspaceId == workspaceId && resource.data.docId == docId && isWorkspaceMember(workspaceId);
+          allow create: if isValidId(workspaceId) && isValidId(docId) && isValidId(commentId) &&
+            isVerified() &&
+            isValidDocumentComment(incoming(), workspaceId, docId) &&
+            incoming().authorId == request.auth.uid &&
+            incoming().createdAt == request.time &&
+            isWorkspaceMember(workspaceId) &&
+            exists(/databases/$(database)/documents/workspaces/$(workspaceId)/documents/$(docId));
+          allow update: if false;
+          allow delete: if isValidId(workspaceId) && isValidId(docId) && isValidId(commentId) &&
+            (existing().authorId == request.auth.uid || isWorkspaceAdmin(workspaceId));
+        }
+      }
+
+      // BPM Workflow Templates
+      match /workflows/{workflowId} {
+        allow get: if isValidId(workspaceId) && isValidId(workflowId) && isWorkspaceMember(workspaceId);
+        allow list: if isVerified() && resource.data.workspaceId == workspaceId && isWorkspaceMember(workspaceId);
+        allow create: if isValidId(workspaceId) && isValidId(workflowId) &&
+          isVerified() &&
+          isValidWorkflowDefinition(incoming(), workspaceId) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          canWriteWorkspaceData(workspaceId);
+        allow update: if isValidId(workspaceId) && isValidId(workflowId) &&
+          isValidWorkflowDefinition(incoming(), workspaceId) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isWorkspaceManager(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'description', 'docTypeId', 'active', 'steps', 'updatedAt']);
+        allow delete: if isValidId(workspaceId) && isValidId(workflowId) && isWorkspaceAdmin(workspaceId);
+      }
+
+      // BPM Running Process Instances
+      match /workflowInstances/{instanceId} {
+        allow get: if isValidId(workspaceId) && isValidId(instanceId) && isWorkspaceMember(workspaceId);
+        allow list: if isVerified() && resource.data.workspaceId == workspaceId && isWorkspaceMember(workspaceId);
+        allow create: if isValidId(workspaceId) && isValidId(instanceId) &&
+          isVerified() &&
+          isValidWorkflowInstance(incoming(), workspaceId) &&
+          incoming().requesterId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          canWriteWorkspaceData(workspaceId) &&
+          (
+            exists(/databases/$(database)/documents/workspaces/$(workspaceId)/workflows/$(incoming().workflowId)) ||
+            existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/workflows/$(incoming().workflowId))
+          );
+        allow update: if isValidId(workspaceId) && isValidId(instanceId) &&
+          isValidWorkflowInstance(incoming(), workspaceId) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().workflowId == existing().workflowId &&
+          incoming().docId == existing().docId &&
+          incoming().requesterId == existing().requesterId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (!(existing().status in ['aprovado', 'reprovado', 'cancelado']) && canWriteWorkspaceData(workspaceId)) ||
+            isWorkspaceAdmin(workspaceId)
+          ) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['currentStepIndex', 'currentStepName', 'currentAssigneeRole', 'status', 'priority', 'history', 'updatedAt']);
+        allow delete: if isValidId(workspaceId) && isValidId(instanceId) && isWorkspaceAdmin(workspaceId);
+      }
+
+      // Electronic & Digital Signatures (Santa Sign)
+      match /signatureRequests/{sigId} {
+        allow get: if isValidId(workspaceId) && isValidId(sigId) && isWorkspaceMember(workspaceId);
+        allow list: if isVerified() && resource.data.workspaceId == workspaceId && isWorkspaceMember(workspaceId);
+        allow create: if isValidId(workspaceId) && isValidId(sigId) &&
+          isVerified() &&
+          isValidSignatureRequest(incoming(), workspaceId) &&
+          incoming().requesterId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          canWriteWorkspaceData(workspaceId);
+        allow update: if isValidId(workspaceId) && isValidId(sigId) &&
+          isValidSignatureRequest(incoming(), workspaceId) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().docId == existing().docId &&
+          incoming().requesterId == existing().requesterId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (!(existing().status in ['assinado', 'recusado']) && canWriteWorkspaceData(workspaceId)) ||
+            isWorkspaceAdmin(workspaceId)
+          ) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'signers', 'certificateSubject', 'signedHash', 'updatedAt']);
+        allow delete: if isValidId(workspaceId) && isValidId(sigId) && isWorkspaceAdmin(workspaceId);
+      }
+
+      // Immutable Compliance Audit Logs
+      match /auditLogs/{logId} {
+        allow get: if isValidId(workspaceId) && isValidId(logId) && isWorkspaceMember(workspaceId);
+        allow list: if isVerified() && resource.data.workspaceId == workspaceId && isWorkspaceMember(workspaceId);
+        allow create: if isValidId(workspaceId) && isValidId(logId) &&
+          isVerified() &&
+          isValidAuditLog(incoming(), workspaceId) &&
+          incoming().actorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isWorkspaceMember(workspaceId);
+        allow update, delete: if false;
+      }
+    }
+  }
+}

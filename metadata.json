@@ -1,0 +1,6 @@
+{
+  "name": "Santa Scan",
+  "description": "Plataforma corporativa completa de ECM, GED, Captura Inteligente com OCR, BPM Workflow, Assinatura Eletrônica e Temporalidade Documental.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
