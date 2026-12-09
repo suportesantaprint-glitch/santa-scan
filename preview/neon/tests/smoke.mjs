@@ -27,6 +27,10 @@ try{
   const download=await fetch(origin+'/api/library/00000000-0000-0000-0000-000000000000');
   assert.equal(download.status,503);
   assert.equal(download.headers.get('cache-control'),'no-store');
+  const details=await fetch(origin+'/api/library/00000000-0000-0000-0000-000000000000/details');
+  assert.equal(details.status,503);
+  assert.equal(details.headers.get('cache-control'),'no-store');
+  assert.deepEqual(await details.json(),{error:'Homologação indisponível.'});
   const assets=['pdf/pdf.worker.min.mjs','tesseract/worker.min.js',...['por','spa','eng'].map(code=>'tesseract/lang/'+code+'.traineddata.gz')];
   for(const asset of assets){
     const response=await fetch(origin+'/ocr-assets/'+asset);
