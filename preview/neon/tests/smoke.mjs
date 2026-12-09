@@ -62,7 +62,9 @@ try{
   assert.equal(fake.status,503);
   const spec=await fetch(origin+'/api/integration/openapi');
   assert.equal(spec.status,200);
-  assert.ok((await spec.json()).paths['/api/integration/v1/processes']);
+  const openapi=await spec.json();
+  assert.ok(openapi.paths['/api/integration/v1/processes']);
+  assert.ok(openapi.paths['/api/integration/v1/documents'].get.responses['429']);
   const assets=['pdf/pdf.worker.min.mjs','tesseract/worker.min.js',...['por','spa','eng'].map(code=>'tesseract/lang/'+code+'.traineddata.gz')];
   for(const asset of assets){
     const response=await fetch(origin+'/ocr-assets/'+asset);

@@ -9,6 +9,8 @@ export async function GET(){
  try{
   const owner=await verifiedOwner();if(!owner)return reply({error:'Sessão verificada obrigatória.'},401);
   const rows=await database()`SELECT k.id,k.label,k.scope,k.created_at,k.expires_at,r.created_at AS revoked_at,
+   COALESCE((SELECT u.total_requests FROM santa_preview.integration_usage u WHERE u.owner_id=k.owner_id AND u.key_id=k.id AND u.usage_day=(now() AT TIME ZONE 'UTC')::date),0) AS requests_today,
+   (SELECT max(u.last_seen) FROM santa_preview.integration_usage u WHERE u.owner_id=k.owner_id AND u.key_id=k.id) AS last_seen,
    CASE WHEN r.key_id IS NOT NULL THEN 'revoked' WHEN k.expires_at<=now() THEN 'expired' ELSE 'active' END AS state
    FROM santa_preview.integration_keys k LEFT JOIN santa_preview.integration_revocations r ON r.owner_id=k.owner_id AND r.key_id=k.id
    WHERE k.owner_id=${owner} ORDER BY k.created_at DESC,k.id LIMIT 20`;
