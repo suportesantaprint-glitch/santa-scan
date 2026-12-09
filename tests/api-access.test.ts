@@ -1,3 +1,4 @@
+import { storageVersion, isSharedRevisionOrigin } from '../server/documentVersionPath';
 import { adjustZoom, adjustRotation, isRasterMime, isSafeFileUrl, isSafePreviewUrl } from '../src/utils/documentPreview';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -99,4 +100,26 @@ test('document previews restrict local formats and executable URL schemes', () =
   assert.equal(isSafePreviewUrl('data:image/png;base64,AA==','image/png'), true);
   assert.equal(isSafePreviewUrl('data:text/html;base64,AA==','application/pdf'), false);
   assert.equal(isSafePreviewUrl('data:image/svg+xml;base64,AA==','image/svg+xml'), false);
+});
+
+test('revision file paths are restricted to the same document and existing or older versions',()=>{
+ const p='workspaces/ws/documents/doc/versions/1/a.pdf';
+ assert.equal(storageVersion('ws','doc',1,p),1);
+ assert.equal(storageVersion('ws','doc',3,p),1);
+ assert.equal(storageVersion('ws','doc',1,p.replace('/1/','/2/')),null);
+ assert.equal(storageVersion('other','doc',3,p),null);
+ assert.equal(storageVersion('ws','another',3,p),null);
+ assert.equal(storageVersion('ws','doc',3,p.replace('a.pdf','../secret')),null);
+ assert.equal(storageVersion('ws','doc',3,p.replace('a.pdf','%2Fsecret')),null);
+ assert.equal(storageVersion('ws','doc',3,p.replace('/1/','/01/')),null);
+});
+test('shared revision requires one matching original record with identical path and hash',()=>{
+ const storagePath='workspaces/ws/documents/doc/versions/1/a.pdf',sha256='a'.repeat(64);
+ const origin={workspaceId:'ws',docId:'doc',versionNumber:1,storagePath,sha256};
+ const input={workspaceId:'ws',docId:'doc',originVersion:1,storagePath,sha256,origin};
+ assert.equal(isSharedRevisionOrigin(input),true);
+ assert.equal(isSharedRevisionOrigin({...input,origin:{...origin,sha256:'b'.repeat(64)}}),false);
+ assert.equal(isSharedRevisionOrigin({...input,origin:{...origin,docId:'other'}}),false);
+ assert.equal(isSharedRevisionOrigin({...input,origin:{...origin,storagePath:storagePath+'x'}}),false);
+ assert.equal(isSharedRevisionOrigin({...input,origin:null}),false);
 });
