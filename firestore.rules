@@ -86,11 +86,36 @@ service cloud.firestore {
 
     // =========================================================================
 
+    // The caller supplies a role already resolved from an active workspace member.
+    function folderAccessForRole(workspaceId, folderId, role) {
+      let folder = get(/databases/$(database)/documents/workspaces/$(workspaceId)/folders/$(folderId)).data;
+      return folder.workspaceId == workspaceId && (role == 'admin' || role in folder.accessRoles);
+    }
+
     function folderAccess(workspaceId, folderId) {
-      let path = /databases/$(database)/documents/workspaces/$(workspaceId)/folders/$(folderId);
-      return isWorkspaceMember(workspaceId) && isValidId(folderId) && exists(path) &&
-        get(path).data.workspaceId == workspaceId &&
-        (isWorkspaceAdmin(workspaceId) || get(memberPath(workspaceId, request.auth.uid)).data.role in get(path).data.accessRoles);
+      let member = get(memberPath(workspaceId, request.auth.uid)).data;
+      return isVerified() && member.status == 'ativo' &&
+        isValidId(folderId) && folderAccessForRole(workspaceId, folderId, member.role);
+    }
+
+    // Read the membership once and validate both source and destination when moving.
+    function canUpdateDocument(workspaceId, before, after) {
+      let member = get(memberPath(workspaceId, request.auth.uid)).data;
+      let role = member.role;
+      let changed = after.diff(before).affectedKeys();
+      return isVerified() && member.status == 'ativo' &&
+        role in ['admin', 'gestor', 'operador'] &&
+        folderAccessForRole(workspaceId, before.folderId, role) &&
+        (after.folderId == before.folderId ||
+          (role == 'admin' && folderAccessForRole(workspaceId, after.folderId, role))) &&
+        (before.status != 'expurgo' || role == 'admin') &&
+        (
+          (before.checkedOutBy == '' && after.checkedOutBy == request.auth.uid &&
+            changed.hasOnly(['checkedOutBy', 'checkedOutByName', 'updatedAt'])) ||
+          ((before.checkedOutBy == '' || before.checkedOutBy == request.auth.uid || role in ['admin', 'gestor']) &&
+            changed.hasOnly(['folderId', 'docTypeId', 'docTypeName', 'title', 'fileName', 'mimeType', 'fileSize', 'ocrText', 'summary', 'metadata', 'tags', 'version', 'status', 'checkedOutBy', 'checkedOutByName', 'retentionUntil', 'signatureStatus', 'sha256', 'storagePath', 'updatedAt'])) ||
+          changed.hasOnly(['status', 'signatureStatus', 'updatedAt'])
+        );
     }
 
     function documentAccess(workspaceId, docId) {
@@ -527,33 +552,12 @@ service cloud.firestore {
           canWriteWorkspaceData(workspaceId) &&
           folderAccess(workspaceId, incoming().folderId);
         allow update: if isValidId(workspaceId) && isValidId(docId) &&
-          isValidDocumentRecord(incoming(), workspaceId) &&
-          incoming().workspaceId == existing().workspaceId &&
-          incoming().ownerId == existing().ownerId &&
-          incoming().createdAt == existing().createdAt &&
-          incoming().updatedAt == request.time &&
-          folderAccess(workspaceId, existing().folderId) &&
-          folderAccess(workspaceId, incoming().folderId) &&
-          (incoming().folderId == existing().folderId || isWorkspaceAdmin(workspaceId)) &&
-          (existing().status != 'expurgo' || isWorkspaceAdmin(workspaceId)) &&
-          canWriteWorkspaceData(workspaceId) &&
-          (
-            // Action: Check-out (lock document)
-            (
-              existing().checkedOutBy == '' &&
-              incoming().checkedOutBy == request.auth.uid &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['checkedOutBy', 'checkedOutByName', 'updatedAt'])
-            ) ||
-            // Action: Check-in / Publish new version / Edit metadata (must hold lock or document unlocked)
-            (
-              (existing().checkedOutBy == '' || existing().checkedOutBy == request.auth.uid || isWorkspaceManager(workspaceId)) &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['folderId', 'docTypeId', 'docTypeName', 'title', 'fileName', 'mimeType', 'fileSize', 'ocrText', 'summary', 'metadata', 'tags', 'version', 'status', 'checkedOutBy', 'checkedOutByName', 'retentionUntil', 'signatureStatus', 'sha256', 'storagePath', 'updatedAt'])
-            ) ||
-            // Action: BPM status / Signature status transition
-            (
-              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'signatureStatus', 'updatedAt'])
-            )
-          );
+          canUpdateDocument(workspaceId, resource.data, request.resource.data) &&
+          isValidDocumentRecord(request.resource.data, workspaceId) &&
+          request.resource.data.workspaceId == resource.data.workspaceId &&
+          request.resource.data.ownerId == resource.data.ownerId &&
+          request.resource.data.createdAt == resource.data.createdAt &&
+          request.resource.data.updatedAt == request.time;
         allow delete: if false;
 
         match /versions/{versionId} {
