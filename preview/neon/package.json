@@ -7,15 +7,16 @@
     "build": "next build",
     "start": "next start",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "test:smoke": "node tests/smoke.mjs"
   },
   "engines": {
     "node": ">=22.20.0"
   },
   "dependencies": {
-    "@neon/auth": "latest",
+    "@neon/auth": "0.8.2",
     "@neondatabase/serverless": "^1.0.2",
-    "next": "^16.0.0",
+    "next": "16.5.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "server-only": "^0.0.1"

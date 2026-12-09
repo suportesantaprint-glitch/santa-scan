@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const origin = 'http://127.0.0.1:3137';
+const env = {...process.env};
+for (const key of ['SANTA_SCAN_MODE','DATABASE_URL','NEON_AUTH_BASE_URL','NEON_AUTH_COOKIE_SECRET']) delete env[key];
+const app=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3137'],{env,stdio:['ignore','pipe','pipe']});
+let logs='';
+for(const stream of [app.stdout,app.stderr]) stream.on('data',chunk=>{logs=(logs+chunk.toString()).slice(-4000);});
+try{
+  let home;
+  for(let i=0;i<60;i++){
+    try{home=await fetch(origin,{signal:AbortSignal.timeout(1000)});if(home.ok)break;}catch{}
+    if(app.exitCode!==null)throw new Error('Next process exited');
+    await delay(500);
+  }
+  assert.equal(home?.status,200);
+  assert.match(await home.text(),/SANTA SCAN/);
+  const library=await fetch(origin+'/api/library');
+  assert.equal(library.status,503);
+  assert.equal(library.headers.get('cache-control'),'no-store');
+  assert.deepEqual(await library.json(),{error:'Homologação indisponível.'});
+  const mutation=await fetch(origin+'/api/library',{method:'POST',headers:{Origin:'https://untrusted.example'},body:'invalid'});
+  assert.equal(mutation.status,403);
+  assert.equal(mutation.headers.get('cache-control'),'no-store');
+  const download=await fetch(origin+'/api/library/00000000-0000-0000-0000-000000000000');
+  assert.equal(download.status,503);
+  assert.equal(download.headers.get('cache-control'),'no-store');
+  console.log('PASS: page builds and serves; missing config fails closed; foreign-origin mutation rejected; download denied.');
+}catch(error){console.error(logs);throw error;}
+finally{app.kill('SIGTERM');await delay(250);if(app.exitCode===null)app.kill('SIGKILL');}
