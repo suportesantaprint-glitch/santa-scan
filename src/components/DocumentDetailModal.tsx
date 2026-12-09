@@ -42,6 +42,8 @@ import {
 } from '../utils/blobStore';
 import { getDocumentFileUrl } from '../services/fileService';
 import { ReadingReceipts } from './ReadingReceipts';
+import { ImagePreview, OpenVersionFile } from './DocumentPreview';
+import { isRasterMime, isSafePreviewUrl } from '../utils/documentPreview';
 import { CheckoutLockText, DocStatusText, SignatureStatusText } from './StatusLabel';
 
 interface DocumentDetailModalProps {
@@ -72,6 +74,7 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
   const [viewerTab, setViewerTab] = useState<'preview' | 'ocr'>('preview');
   const [inspectorTab, setInspectorTab] = useState<'metadata' | 'versions' | 'comments' | 'actions' | 'reading'>('metadata');
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [historicalVersionId, setHistoricalVersionId] = useState<string | null>(null);
   const [versions, setVersions] = useState<DocumentVersion[]>([]);
   const [comments, setComments] = useState<DocumentComment[]>([]);
   const [loadingDetails, setLoadingDetails] = useState(true);
@@ -121,6 +124,10 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
 
   useEffect(() => {
     let active = true;
+    setBlobUrl(null);
+    setHistoricalVersionId(null);
+    setVersions([]);
+    setComments([]);
     async function load() {
       setLoadingDetails(true);
       try {
@@ -239,6 +246,7 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
           versionNumber: incrementVersion ? docRecord.version + 1 : docRecord.version,
         }));
       }
+      setHistoricalVersionId(null);
       setNewVersionFile(null);
       setRevisionNotes('');
       const details = await fetchDocumentDetails(workspaceId, docRecord.id);
@@ -396,6 +404,9 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
     }
   };
 
+  const historical = versions.find(v => v.id === historicalVersionId && v.docId === docRecord.id && v.workspaceId === workspaceId && v.versionNumber !== docRecord.version);
+  const previewUrl = blobUrl && isSafePreviewUrl(blobUrl, docRecord.mimeType) ? blobUrl : null;
+
   const allMetaKeys = Array.from(
     new Set([
       ...(matchedDocType?.fields.map((f) => f.key) || []),
@@ -515,21 +526,32 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
 
             <div className="flex-1 overflow-auto p-6">
               {viewerTab === 'preview' ? (
-                blobUrl && docRecord.mimeType.startsWith('image/') ? (
-                  <div className="flex items-center justify-center">
-                    <img
-                      src={blobUrl}
-                      alt={docRecord.title}
+                historical ? (
+                  <section className="space-y-3 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <strong>Revisão histórica v{historical.versionNumber}</strong>
+                      <button type="button" onClick={() => setHistoricalVersionId(null)} className="text-blue-700 dark:text-blue-300 underline text-xs">Voltar à versão atual</button>
+                    </div>
+                    <p className="break-all">{historical.fileName}</p>
+                    <p className="text-xs text-slate-500">{historical.authorName} · {formatTimestamp(historical.createdAt)} · {formatBytes(historical.fileSize)}</p>
+                    <p className="text-xs text-amber-700 dark:text-amber-300">Consulta somente leitura. O OCR, a edição e a confirmação de leitura continuam vinculados à versão atual.</p>
+                    {historical.storagePath ? <OpenVersionFile key={historical.id} workspaceId={workspaceId} docId={docRecord.id} versionNumber={historical.versionNumber} /> :
+                      <p className="text-xs text-slate-500">O arquivo desta revisão não está disponível no armazenamento central.</p>}
+                    <p className="text-xs text-slate-500">A revisão é aberta em nova aba para preservar o conteúdo original.</p>
+                  </section>
+                ) : previewUrl && isRasterMime(docRecord.mimeType) ? (
+                  <ImagePreview key={previewUrl} src={previewUrl} title={docRecord.title} />
+                ) : previewUrl && docRecord.mimeType === 'application/pdf' ? (
+                  <div className="flex flex-col gap-2 h-full">
+                    <p className="text-xs text-slate-500">Use o leitor PDF do navegador para navegar entre páginas, ampliar ou girar o documento.</p>
+                    {docRecord.storagePath && <OpenVersionFile workspaceId={workspaceId} docId={docRecord.id} versionNumber={docRecord.version} />}
+                    <iframe
+                      src={previewUrl}
+                      title={docRecord.title}
                       referrerPolicy="no-referrer"
-                      className="max-w-full rounded-lg border border-slate-200 dark:border-slate-800"
+                      className="w-full flex-1 min-h-[460px] rounded-lg border border-slate-200 dark:border-slate-800 bg-white"
                     />
                   </div>
-                ) : blobUrl && docRecord.mimeType === 'application/pdf' ? (
-                  <iframe
-                    src={blobUrl}
-                    title={docRecord.title}
-                    className="w-full h-full min-h-[460px] rounded-lg border border-slate-200 dark:border-slate-800 bg-white"
-                  />
                 ) : (
                   <div className="max-w-2xl mx-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-8 space-y-6">
                     <div className="flex items-start justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
@@ -775,6 +797,7 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
                     <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                       Histórico de Revisões
                     </h4>
+                    {historical && <button type="button" onClick={() => { setHistoricalVersionId(null); setViewerTab('preview'); }} className="text-xs text-blue-700 dark:text-blue-300 underline">Voltar à versão atual</button>}
                     {loadingDetails ? (
                       <p className="text-xs text-slate-400">Carregando versões...</p>
                     ) : versions.length === 0 ? (
@@ -791,6 +814,9 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
                                 {formatTimestamp(v.createdAt)}
                               </span>
                             </div>
+                            <button type="button" className="text-blue-700 dark:text-blue-300 underline" onClick={() => { setHistoricalVersionId(v.versionNumber === docRecord.version ? null : v.id); setViewerTab('preview'); }}>
+                              {v.versionNumber === docRecord.version ? 'Visualizar atual' : 'Consultar revisão'}
+                            </button>
                             <p className="text-slate-600 dark:text-slate-300">{v.notes}</p>
                             <div className="text-[11px] text-slate-400 font-mono">
                               {v.authorName} · {formatBytes(v.fileSize)} · {v.sha256.slice(0, 12)}
