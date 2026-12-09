@@ -56,8 +56,11 @@ export const GedView: React.FC<GedViewProps> = ({
   const [docTypeFilter, setDocTypeFilter] = useState<string>('all');
   const [onlyCheckedOut, setOnlyCheckedOut] = useState(false);
   const [searchPage, setSearchPage] = useState(1);
-  const [searchResults, setSearchResults] = useState<DocumentRecord[] | null>(null);
-  const [searchResultCount, setSearchResultCount] = useState(0);
+  const searchScope = useMemo(() => ({workspaceId, currentUserId, folders, documents, searchQuery, searchPage, statusFilter, docTypeFilter, selectedFolderId, onlyCheckedOut}), [workspaceId, currentUserId, folders, documents, searchQuery, searchPage, statusFilter, docTypeFilter, selectedFolderId, onlyCheckedOut]);
+  const [centralResult, setCentralResult] = useState<{scope: typeof searchScope; documents: DocumentRecord[]; found: number} | null>(null);
+  const currentResult = centralResult?.scope === searchScope ? centralResult : null;
+  const searchResults = currentResult?.documents ?? null;
+  const searchResultCount = currentResult?.found ?? 0;
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
 
@@ -89,28 +92,30 @@ export const GedView: React.FC<GedViewProps> = ({
 
   useEffect(() => {
     let active = true;
-    setSearchResults(null);
+    setCentralResult(null);
     setSearchLoading(true);
     setSearchError(null);
     const timer = window.setTimeout(() => {
       void searchWorkspaceDocuments({
-        workspaceId,
-        query: searchQuery,
-        page: searchPage,
+        workspaceId: searchScope.workspaceId,
+        query: searchScope.searchQuery,
+        page: searchScope.searchPage,
         perPage: 20,
-        status: statusFilter === 'all' ? undefined : statusFilter,
-        docTypeId: docTypeFilter === 'all' ? undefined : docTypeFilter,
-        folderId: selectedFolderId === 'all' ? undefined : selectedFolderId,
-        onlyCheckedOut,
+        status: searchScope.statusFilter === 'all' ? undefined : searchScope.statusFilter,
+        docTypeId: searchScope.docTypeFilter === 'all' ? undefined : searchScope.docTypeFilter,
+        folderId: searchScope.selectedFolderId === 'all' ? undefined : searchScope.selectedFolderId,
+        onlyCheckedOut: searchScope.onlyCheckedOut,
       })
         .then((result) => {
           if (!active) return;
-          setSearchResults(result.documents);
-          setSearchResultCount(result.found);
+          const allowedFolders = new Set(searchScope.folders.map(folder => folder.id));
+          const authorized = result.documents.filter(doc => doc.workspaceId === searchScope.workspaceId && allowedFolders.has(doc.folderId));
+          // If the server result and the current library disagree, do not reveal a stale count.
+          setCentralResult({scope: searchScope, documents: authorized, found: authorized.length === result.documents.length ? result.found : authorized.length});
         })
         .catch((error: unknown) => {
           if (!active) return;
-          setSearchResults(null);
+          setCentralResult(null);
           setSearchError(error instanceof Error ? error.message : 'Busca central indisponível.');
         })
         .finally(() => {
@@ -121,7 +126,7 @@ export const GedView: React.FC<GedViewProps> = ({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [workspaceId, searchQuery, searchPage, statusFilter, docTypeFilter, selectedFolderId, onlyCheckedOut]);
+  }, [searchScope]);
 
   const displayedDocs = searchResults ?? localFilteredDocs;
   const displayedCount = searchResults ? searchResultCount : localFilteredDocs.length;

@@ -5,6 +5,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
   limit,
   query,
   serverTimestamp,
@@ -258,7 +259,7 @@ export async function fetchWorkspaceData(workspaceId: string) {
         where('workspaceId', '==', workspaceId),
         limit(maxItems)
       );
-      const snap = await getDocs(q);
+      const snap = await getDocsFromServer(q);
       return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T);
     } catch (error) {
       handleFirestoreError(error, OperationType.LIST, path);
@@ -808,7 +809,7 @@ export async function fetchDocumentDetails(workspaceId: string, docId: string): 
   };
   try {
     const [verSnap, comSnap] = await Promise.all([
-      getDocs(
+      getDocsFromServer(
         query(
           collection(db, verPath),
           where('workspaceId', '==', workspaceId),
@@ -816,7 +817,7 @@ export async function fetchDocumentDetails(workspaceId: string, docId: string): 
           limit(30)
         )
       ),
-      getDocs(
+      getDocsFromServer(
         query(
           collection(db, comPath),
           where('workspaceId', '==', workspaceId),
