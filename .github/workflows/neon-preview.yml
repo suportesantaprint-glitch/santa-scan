@@ -19,9 +19,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-audit --no-fund
-      - name: Export public OCR dependency lockfile
-        run: base64 -w 512 package-lock.json | sed 's/^/NEON_LOCK_CHUNK:/'
+      - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build
       - run: npm run test:smoke
+      - name: Recognize synthetic images in all OCR languages
+        run: node tests/ocr-engine.mjs

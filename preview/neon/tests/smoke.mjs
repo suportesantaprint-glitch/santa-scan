@@ -27,6 +27,14 @@ try{
   const download=await fetch(origin+'/api/library/00000000-0000-0000-0000-000000000000');
   assert.equal(download.status,503);
   assert.equal(download.headers.get('cache-control'),'no-store');
+  const assets=['pdf/pdf.worker.min.mjs','tesseract/worker.min.js',...['por','spa','eng'].map(code=>'tesseract/lang/'+code+'.traineddata.gz')];
+  for(const asset of assets){
+    const response=await fetch(origin+'/ocr-assets/'+asset);
+    assert.equal(response.status,200,'Missing local OCR asset '+asset);
+    const bytes=await response.arrayBuffer();
+    assert.ok(bytes.byteLength>1000,'Unexpected OCR asset size '+asset);
+  }
+  console.log('PASS: all three OCR language assets and both workers served locally.');
   console.log('PASS: page builds and serves; missing config fails closed; foreign-origin mutation rejected; download denied.');
 }catch(error){console.error(logs);throw error;}
 finally{app.kill('SIGTERM');await delay(250);if(app.exitCode===null)app.kill('SIGKILL');}
