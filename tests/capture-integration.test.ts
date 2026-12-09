@@ -409,3 +409,25 @@ test('GED child folders cannot grant access denied by the parent', async () => {
   assert.equal((await confirm()).status, 404);
   assert.ok(!(await read()).some(d => d.id.startsWith('inherit_')));
 });
+
+test('workspace ownership does not bypass suspended membership or a downgraded role', async () => {
+  const root = db.doc('workspaces/' + workspace);
+  const owner = await createUser('owner_acl_test', 'admin');
+  const previousOwner = (await root.get()).get('ownerId');
+  await root.update({ ownerId: 'owner_acl_test' });
+  const member = root.collection('members').doc('owner_acl_test');
+  try {
+    const library = base + '/api/ged/' + workspace + '/library';
+    assert.equal((await fetch(library, { headers: auth(owner) })).status, 200);
+    const session = await fetch(base + '/api/capture/sessions/' + workspace, { method: 'POST', headers: auth(owner) });
+    assert.equal(session.status, 201);
+    const pending = await session.json() as Pair;
+    await member.update({ status: 'suspenso' });
+    assert.equal((await fetch(library, { headers: auth(owner) })).status, 403);
+    assert.equal((await upload(pending)).status, 409);
+    await member.update({ status: 'ativo', role: 'auditor' });
+    assert.equal((await fetch(base + '/api/capture/sessions/' + workspace, { method: 'POST', headers: auth(owner) })).status, 403);
+    const related = await (await fetch(base + '/api/ged/' + workspace + '/related', { headers: auth(owner) })).json();
+    assert.deepEqual(related.auditLogs, []);
+  } finally { await root.update({ ownerId: previousOwner }); }
+});

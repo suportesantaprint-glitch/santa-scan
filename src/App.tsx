@@ -205,7 +205,7 @@ function SantaScanWorkspace() {
 
   const currentMember = members.find((m) => m.userId === firebaseUser.uid);
   const isAdmin =
-    currentMember?.role === 'admin' || profile.role === 'admin' || workspace.ownerId === firebaseUser.uid;
+    currentMember?.status === 'ativo' && currentMember.role === 'admin';
 
   const selectedDoc =
     documents.find((d) => d.id === selectedDocId) ||

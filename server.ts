@@ -65,16 +65,17 @@ async function authorizeWorkspace(
       db.doc(`workspaces/${workspaceId}/members/${decoded.uid}`).get(),
       db.doc(`workspaces/${workspaceId}`).get(),
     ]);
-    const isMember = member.exists && member.get('status') === 'ativo';
-    const isOwner = workspace.exists && workspace.get('ownerId') === decoded.uid;
-    if (!isMember && !isOwner) {
+    const role = member.get('role');
+    const isMember = workspace.exists && member.exists && member.get('status') === 'ativo' &&
+      ['admin', 'gestor', 'operador', 'auditor'].includes(role);
+    if (!isMember) {
       res.status(403).json({ error: 'Você não tem acesso a este workspace.' });
       return null;
     }
 
     return {
       uid: decoded.uid,
-      role: isOwner ? 'admin' : String(member.get('role') || ''),
+      role: String(role),
     };
   } catch (error) {
     console.error('Workspace authorization failed:', error);
@@ -331,8 +332,7 @@ export function createApiApp() {
           tx.get(db.doc(`workspaces/${data.workspaceId}`)),
           tx.get(db.doc(`workspaces/${data.workspaceId}/members/${data.uid}`)),
         ]);
-        const allowed = workspace.exists && (workspace.get('ownerId') === data.uid ||
-          (member.get('status') === 'ativo' && captureWriter(member.get('role'))));
+        const allowed = workspace.exists && member.exists && member.get('status') === 'ativo' && captureWriter(member.get('role'));
         if (!allowed || current.get('status') !== 'waiting' || current.get('expiresAt') <= Date.now()) return false;
         if (data.embeddedDeviceId) {
           const device = await tx.get(embeddedRef(data.embeddedDeviceId));
@@ -611,11 +611,11 @@ export function createApiApp() {
           tx.get(ref), tx.get(db.doc(`workspaces/${workspaceId}/members/${actor.uid}`)),
           tx.get(db.doc(`workspaces/${workspaceId}`)), tx.get(receipt),
         ]);
-        if (!workspace.exists || (workspace.get('ownerId') !== actor.uid && member.get('status') !== 'ativo')) return 403;
+        if (!workspace.exists || !member.exists || member.get('status') !== 'ativo' || !['admin', 'gestor', 'operador', 'auditor'].includes(member.get('role'))) return 403;
         if (!document.exists || document.get('workspaceId') !== workspaceId) return 404;
         const folderId = document.get('folderId');
         if (typeof folderId !== 'string' || !SAFE_ID.test(folderId)) return 404;
-        const effectiveRole = workspace.get('ownerId') === actor.uid ? 'admin' : member.get('role');
+        const effectiveRole = String(member.get('role'));
         if (!await canAccessFolder(workspaceId, folderId, effectiveRole,
           id => tx.get(db.doc(`workspaces/${workspaceId}/folders/${id}`)))) return 404;
         if (Number(document.get('version')) !== version || String(document.get('sha256')).toLowerCase() !== normalized ||

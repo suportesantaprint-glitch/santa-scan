@@ -19,3 +19,11 @@ O teste de movimentação administrativa detectou o limite de 1.000 expressões 
 ## Herança inicial
 
 A política suporta uma pasta principal e um nível de subpastas. O acesso não administrativo exige autorização em ambas; a alteração na pasta principal é aplicada às consultas subsequentes sem copiar ACLs. Ciclos, pais ausentes e profundidades maiores são negados aos não administradores. Administradores preservam acesso para recuperação de dados legados. A criação de subpastas exige um pai raiz acessível e não é permitido alterar o pai nem excluir pastas diretamente pelo cliente, evitando ciclos e órfãos. A biblioteca consulta até 200 pastas por workspace; acima disso falha de forma segura até que haja paginação. Antes da implantação é necessário inventariar hierarquias legadas e coordenar o deploy das regras e API.
+
+## Pré-implantação e consistência de identidade
+
+A API e as funções administrativas agora exigem membro ativo com papel válido, inclusive para o proprietário. A interface não concede privilégios usando o perfil global. O teste integrado cobre suspensão e rebaixamento do proprietário.
+
+Executar com credenciais de leitura e IDs explicitamente informados: `npx tsx scripts/ged-acl-preflight.ts PROJECT_ID DATABASE_ID WORKSPACE_ID`. A ferramenta é somente leitura, não lista títulos, não modifica ACLs e retorna código não zero se detectar dados incompatíveis ou atingir limites de inspeção. Executar em cada workspace, resolver ocorrências, repetir e confirmar backup antes da implantação. O script verifica até 201 pastas e 5.000 documentos; acima desse volume é necessário inventário paginado separado. Não interpreta ausência de arquivo central como autorização para apagar dados.
+
+Implantar em ambiente de homologação primeiro, com regras, API, frontend e Functions da mesma revisão. Validar login, captura, GED, pesquisa, BPM, Sign, notificações, expurgo e revogação em contas de teste. Em produção, usar janela controlada de manutenção e bloquear tráfego/escritas durante a troca coordenada de regras e aplicação; regras antigas permitem listagem ampla e frontend antigo não funciona com as novas. Não reverter apenas regras ou apenas frontend. URLs de arquivo já emitidas expiram em até cinco minutos; cópias já baixadas não podem ser revogadas. A implantação e o inventário real ainda não foram executados.
