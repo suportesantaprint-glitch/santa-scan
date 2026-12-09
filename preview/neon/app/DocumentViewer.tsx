@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import type {PDFDocumentProxy,RenderTask} from 'pdfjs-dist';
 import {parsePreview,validPreviewBytes,previewZoom,previewRotation,type PreviewDetails} from '../lib/document-preview';
+import {AcceptancePanel} from './AcceptancePanel';
 import {fitRaster} from '../lib/ocr-limits';
 import {MAX_BYTES} from '../lib/validation';
 
@@ -40,6 +41,7 @@ export function DocumentViewer({id,onClose}:{id:string;onClose:()=>void}){
     <div className="actions"><div className="viewer-controls"><button type="button" aria-pressed={tab==='file'} onClick={()=>setTab('file')}>Arquivo</button><button type="button" aria-pressed={tab==='text'} onClick={()=>setTab('text')}>Texto indexado</button></div><a href={'/api/library/'+id}>Baixar original</a></div>
     {tab==='file'?<CanvasViewer key={id} data={data}/>:<pre className="indexed-text">{data.details.indexed_text||'Nenhum texto indexado.'}</pre>}
     <small>SHA-256 verificado: {data.details.sha256}</small>
+    <AcceptancePanel key={id+':'+data.details.sha256} id={id} sha256={data.details.sha256}/>
    </>}
  </dialog>;
 }

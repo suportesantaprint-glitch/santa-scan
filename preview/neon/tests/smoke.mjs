@@ -36,6 +36,12 @@ try{
   assert.equal(processes.headers.get('cache-control'),'no-store');
   const crossOriginProcess=await fetch(origin+'/api/processes',{method:'POST',headers:{Origin:'https://untrusted.example','Content-Type':'application/json'},body:'{}'});
   assert.equal(crossOriginProcess.status,403);
+  const acceptancePath=origin+'/api/library/00000000-0000-0000-0000-000000000000/acceptance';
+  const acceptance=await fetch(acceptancePath);
+  assert.equal(acceptance.status,503);
+  assert.equal(acceptance.headers.get('cache-control'),'no-store');
+  const forbiddenAcceptance=await fetch(acceptancePath,{method:'POST',headers:{Origin:'https://untrusted.example','Content-Type':'application/json'},body:'{}'});
+  assert.equal(forbiddenAcceptance.status,403);
   const assets=['pdf/pdf.worker.min.mjs','tesseract/worker.min.js',...['por','spa','eng'].map(code=>'tesseract/lang/'+code+'.traineddata.gz')];
   for(const asset of assets){
     const response=await fetch(origin+'/ocr-assets/'+asset);
