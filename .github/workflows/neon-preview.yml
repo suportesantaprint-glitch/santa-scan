@@ -33,7 +33,7 @@ jobs:
       - name: Validate PostgreSQL BPM migrations and transitions
         env:
           PGPASSWORD: fixture-only
-        run: psql -h 127.0.0.1 -U fixture -d fixture -v ON_ERROR_STOP=1 -f sql/001_init.sql -f sql/002_text_search.sql -f sql/003_bpm.sql -f sql/004_acceptance.sql -f sql/005_audit.sql -f tests/bpm.sql -f tests/acceptance.sql -f tests/audit.sql
+        run: psql -h 127.0.0.1 -U fixture -d fixture -v ON_ERROR_STOP=1 -f sql/001_init.sql -f sql/002_text_search.sql -f sql/003_bpm.sql -f sql/004_acceptance.sql -f sql/005_audit.sql -f sql/006_retention.sql -f tests/bpm.sql -f tests/acceptance.sql -f tests/audit.sql -f tests/retention.sql
       - run: npm run build
       - run: npm run test:smoke
       - name: Recognize synthetic images in all OCR languages
