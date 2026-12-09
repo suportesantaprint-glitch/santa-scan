@@ -431,3 +431,37 @@ test('workspace ownership does not bypass suspended membership or a downgraded r
     assert.deepEqual(related.auditLogs, []);
   } finally { await root.update({ ownerId: previousOwner }); }
 });
+
+test('GED preflight is admin-only, aggregate-only and read-only', async () => {
+  const admin = await createUser('preflight_admin', 'admin');
+  const root = db.doc('workspaces/' + workspace);
+  const owner = (await root.get()).get('ownerId');
+  const folder = root.collection('folders').doc('preflight_invalid');
+  const record = root.collection('documents').doc('preflight_orphan');
+  await folder.set({ workspaceId: workspace, parentId: 'missing_parent', accessRoles: ['invalid'] });
+  await record.set({ workspaceId: workspace, folderId: 'missing_parent', title: 'private_fixture_title', storagePath: 'outside_workspace' });
+  const beforeFolder = (await folder.get()).data();
+  const beforeRecord = (await record.get()).data();
+  const endpoint = base + '/api/ged/' + workspace + '/preflight';
+  try {
+    assert.equal((await fetch(endpoint, { headers: auth(operator) })).status, 403);
+    assert.equal((await fetch(endpoint)).status, 401);
+    const response = await fetch(endpoint, { headers: auth(admin) });
+    assert.equal(response.status, 200);
+    const raw = await response.text();
+    const report = JSON.parse(raw);
+    assert.equal(report.compatible, false);
+    assert.ok(report.invalidRoles >= 1);
+    assert.ok(report.invalidHierarchy >= 1);
+    assert.ok(report.orphanDocuments >= 1);
+    assert.ok(report.invalidDocumentPaths >= 1);
+    assert.ok(!raw.includes('private_fixture_title'));
+    assert.ok(!raw.includes('preflight_orphan'));
+    assert.deepEqual((await folder.get()).data(), beforeFolder);
+    assert.deepEqual((await record.get()).data(), beforeRecord);
+    assert.equal((await root.get()).get('ownerId'), owner);
+  } finally {
+    await folder.delete();
+    await record.delete();
+  }
+});

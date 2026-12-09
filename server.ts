@@ -1,3 +1,4 @@
+import { inspectGedAcl } from './server/gedAclPreflight';
 import 'dotenv/config';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { applicationDefault, getApps, initializeApp } from 'firebase-admin/app';
@@ -431,6 +432,19 @@ export function createApiApp() {
   );
 
   // Explicit acknowledgements, not proof of comprehension or a digital signature.
+
+  app.get('/api/ged/:workspaceId/preflight', async (req, res) => {
+    const { workspaceId } = req.params;
+    res.set('Cache-Control', 'no-store');
+    if (!SAFE_ID.test(workspaceId)) { res.status(400).json({ error: 'Workspace inválido.' }); return; }
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
+    if (actor.role !== 'admin') { res.status(403).json({ error: 'Apenas administradores podem verificar a implantação.' }); return; }
+    try {
+      const report = await inspectGedAcl(getWorkspaceDb(), workspaceId);
+      res.json(report);
+    } catch { res.status(503).json({ error: 'Não foi possível concluir a pré-validação.' }); }
+  });
 
   app.patch('/api/ged/:workspaceId/folders/:folderId/access', async (req, res, next) => {
     const { workspaceId, folderId } = req.params;

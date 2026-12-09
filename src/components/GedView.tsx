@@ -1,3 +1,4 @@
+import { GedAclPreflight } from './GedAclPreflight';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Folder as FolderIcon,
@@ -215,6 +216,7 @@ export const GedView: React.FC<GedViewProps> = ({
         </nav>
         {isAdmin && selectedFolder && <button type="button" className="w-full border rounded-lg px-3 py-2 text-xs font-medium" onClick={() => setEditingAccess(true)}>Gerenciar permissões da pasta</button>}
         {isAdmin && selectedFolder && editingAccess && <FolderAccessEditor key={workspaceId + ':' + selectedFolder.id} folder={selectedFolder} onClose={() => setEditingAccess(false)} onRefresh={onRefresh} />}
+        {isAdmin && <GedAclPreflight key={workspaceId} workspaceId={workspaceId} />}
       </aside>
 
       {/* Right: Search & Document Grid */}
