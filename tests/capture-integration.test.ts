@@ -1,10 +1,10 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Server } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { createApiApp } from '../server';
 
 const projectId = 'demo-santa-capture';
@@ -292,4 +292,86 @@ test('folder permissions can only be changed by active administrators and are au
   assert.equal((await fetch(firestore + '/documents/acl_edit_doc', { headers: auth(operator) })).status, 200);
   await root.collection('members').doc('acl_admin').update({ status: 'suspenso' });
   assert.equal((await change(admin, ['admin'])).status, 403);
+});
+
+test('GED search returns only verified live matches and never exposes raw index totals', async () => {
+  const root = db.doc('workspaces/' + workspace);
+  const timestamp = Timestamp.fromMillis(1730000000000);
+  await root.collection('folders').doc('search_allowed').set({ workspaceId: workspace, accessRoles: ['admin', 'operador'] });
+  await root.collection('folders').doc('search_hidden').set({ workspaceId: workspace, accessRoles: ['admin'] });
+  const docs = root.collection('documents');
+  for (const [id, folderId] of [['match_good', 'search_allowed'], ['match_hidden', 'search_hidden'], ['match_stale', 'search_allowed']]) {
+    await docs.doc(id).set({ workspaceId: workspace, folderId, version: 1, updatedAt: timestamp, title: id });
+  }
+  const mock = createServer((req, res) => {
+    const url = new URL(req.url || '/', 'http://127.0.0.1');
+    assert.ok(url.searchParams.get('filter_by')?.includes('search_allowed'));
+    assert.ok(!url.searchParams.get('filter_by')?.includes('search_hidden'));
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ found: 999, hits: [
+      { document: { docId: 'match_good', updatedAt: timestamp.toMillis() } },
+      { document: { docId: 'match_hidden', updatedAt: timestamp.toMillis() } },
+      { document: { docId: 'match_stale', updatedAt: timestamp.toMillis() - 1000 } },
+      { document: { docId: 'match_deleted', updatedAt: timestamp.toMillis() } },
+    ] }));
+  });
+  await new Promise<void>((resolve, reject) => { mock.once('error', reject); mock.listen(0, '127.0.0.1', resolve); });
+  const previousHost = process.env.TYPESENSE_HOST;
+  const previousKey = process.env.TYPESENSE_API_KEY;
+  process.env.TYPESENSE_HOST = 'http://127.0.0.1:' + (mock.address() as AddressInfo).port;
+  process.env.TYPESENSE_API_KEY = 'synthetic-test-key';
+  try {
+    const endpoint = base + '/api/search/' + workspace;
+    const response = await fetch(endpoint + '?q=match&page=1&perPage=1', { headers: auth(operator) });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.found, 1);
+    assert.deepEqual(body.documents.map((d: {id: string}) => d.id), ['match_good']);
+    const next = await (await fetch(endpoint + '?q=match&page=2&perPage=1', { headers: auth(operator) })).json();
+    assert.equal(next.found, 1);
+    assert.deepEqual(next.documents, []);
+  } finally {
+    if (previousHost === undefined) delete process.env.TYPESENSE_HOST; else process.env.TYPESENSE_HOST = previousHost;
+    if (previousKey === undefined) delete process.env.TYPESENSE_API_KEY; else process.env.TYPESENSE_API_KEY = previousKey;
+    mock.closeAllConnections();
+    await new Promise<void>((resolve, reject) => mock.close(err => err ? reject(err) : resolve()));
+  }
+});
+
+test('Firestore client writes enforce folder access and prevent non-admin moves', async () => {
+  const root = db.doc('workspaces/' + workspace);
+  await root.collection('folders').doc('write_allowed').set({ workspaceId: workspace, accessRoles: ['admin', 'operador', 'auditor'] });
+  await root.collection('folders').doc('write_other').set({ workspaceId: workspace, accessRoles: ['admin', 'operador'] });
+  await root.collection('folders').doc('write_hidden').set({ workspaceId: workspace, accessRoles: ['admin'] });
+  const prefix = 'projects/' + projectId + '/databases/' + databaseId + '/documents';
+  const commitUrl = 'http://127.0.0.1:8080/v1/' + prefix + ':commit';
+  const name = (id: string) => prefix + '/workspaces/' + workspace + '/documents/' + id;
+  const str = (value: string) => ({ stringValue: value });
+  const integer = (value: number) => ({ integerValue: String(value) });
+  const commit = (token: string, writes: unknown[]) => fetch(commitUrl, {
+    method: 'POST', headers: { ...auth(token), 'Content-Type': 'application/json' }, body: JSON.stringify({ writes }),
+  });
+  function create(id: string, folderId: string, uid: string) {
+    return { update: { name: name(id), fields: {
+      workspaceId: str(workspace), folderId: str(folderId), docTypeId: str('type_test'),
+      docTypeName: str('Tipo'), code: str('DOC-001'), title: str('Documento'), fileName: str('test.pdf'),
+      mimeType: str('application/pdf'), fileSize: integer(12), ocrText: str(''), summary: str(''),
+      metadata: { mapValue: { fields: {} } }, tags: { arrayValue: { values: [] } }, version: integer(1),
+      status: str('indexado'), checkedOutBy: str(''), checkedOutByName: str(''), retentionUntil: str(''),
+      signatureStatus: str('nao_requerida'), sha256: str('a'.repeat(64)), ownerId: str(uid), ownerName: str('Operador'),
+    } }, currentDocument: { exists: false }, updateTransforms: [
+      { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' }, { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+    ] };
+  }
+  const created = await commit(operator, [create('write_test', 'write_allowed', 'test_operator')]);
+  assert.equal(created.status, 200, await created.text());
+  assert.equal((await commit(operator, [create('write_denied', 'write_hidden', 'test_operator')])).status, 403);
+  assert.equal((await commit(auditor, [create('write_auditor', 'write_allowed', 'test_auditor')])).status, 403);
+  const move = (folderId: string) => ({ update: { name: name('write_test'), fields: { folderId: str(folderId) } },
+    updateMask: { fieldPaths: ['folderId'] }, updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }] });
+  assert.equal((await commit(operator, [move('write_other')])).status, 403);
+  assert.equal((await commit(operator, [move('write_hidden')])).status, 403);
+  const admin = await createUser('write_admin', 'admin');
+  const moved = await commit(admin, [move('write_other')]);
+  assert.equal(moved.status, 200, await moved.text());
 });

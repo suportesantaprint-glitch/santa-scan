@@ -721,8 +721,8 @@ export function createApiApp() {
     res.set('Cache-Control', 'no-store');
 
     const q = String(req.query.q || '*').trim().slice(0, 200) || '*';
-    const page = Math.max(1, Math.min(10000, Number(req.query.page) || 1));
-    const perPage = Math.max(1, Math.min(50, Number(req.query.perPage) || 20));
+    const page = Math.max(1, Math.min(10000, Math.trunc(Number(req.query.page)) || 1));
+    const perPage = Math.max(1, Math.min(50, Math.trunc(Number(req.query.perPage)) || 20));
     const status = String(req.query.status || '');
     const docTypeId = String(req.query.docTypeId || '');
     const folderId = String(req.query.folderId || '');
@@ -752,40 +752,54 @@ export function createApiApp() {
       if (docTypeId) filterParts.push(`docTypeId:=${docTypeId}`);
       if (folderId) filterParts.push(`folderId:=${folderId}`);
       if (onlyCheckedOut) filterParts.push('isCheckedOut:=true');
-      const queryParams = new URLSearchParams({
-        q,
-        query_by: 'title,code,fileName,docTypeName,ocrText,tagsText,metadataText',
-        filter_by: filterParts.join(' && '),
-        page: String(page),
-        per_page: String(perPage),
-        sort_by: 'updatedAt:desc',
-      });
-      const response = await fetch(`${host}/collections/santa_scan_documents/documents/search?${queryParams}`, {
-        headers: { 'X-TYPESENSE-API-KEY': apiKey },
-      });
-      const result = await response.json() as {
-        found?: number;
-        hits?: Array<{ document: Record<string, unknown> }>;
-        message?: string;
-      };
-      if (!response.ok) {
-        throw new Error(result.message || `Typesense respondeu ${response.status}.`);
+      // Verify a bounded candidate window against live records. Never expose the index's raw total.
+      const candidates = new Map<string, number>();
+      const candidateLimit = 250;
+      const batchSize = 50;
+      for (let candidatePage = 1; candidatePage <= candidateLimit / batchSize; candidatePage++) {
+        const queryParams = new URLSearchParams({
+          q,
+          query_by: 'title,code,fileName,docTypeName,ocrText,tagsText,metadataText',
+          filter_by: filterParts.join(' && '),
+          page: String(candidatePage),
+          per_page: String(batchSize),
+          sort_by: 'updatedAt:desc',
+          include_fields: 'docId,updatedAt',
+        });
+        const response = await fetch(`${host}/collections/santa_scan_documents/documents/search?${queryParams}`, {
+          headers: { 'X-TYPESENSE-API-KEY': apiKey }, signal: AbortSignal.timeout(5000),
+        });
+        if (!response.ok) throw new Error('Índice de busca indisponível.');
+        const result = await response.json() as { hits?: Array<{ document: Record<string, unknown> }> };
+        if (!Array.isArray(result.hits)) throw new Error('Resposta de busca inválida.');
+        for (const hit of result.hits.slice(0, batchSize)) {
+          const id = hit.document?.docId;
+          const indexedAt = hit.document?.updatedAt;
+          if (typeof id === 'string' && SAFE_ID.test(id) && typeof indexedAt === 'number' && Number.isFinite(indexedAt)) {
+            candidates.set(id, indexedAt);
+          }
+        }
+        if (result.hits.length < batchSize) break;
       }
-      // The search index can lag behind a folder move: return only live authorized records.
-      const refs = (result.hits || []).map(hit => hit.document.docId)
-        .filter((id): id is string => typeof id === 'string' && SAFE_ID.test(id))
-        .map(id => getWorkspaceDb().doc(`workspaces/${workspaceId}/documents/${id}`));
-      const live = refs.length ? await getWorkspaceDb().getAll(...refs) : [];
-      const documents = live.filter(doc => doc.exists && doc.get('workspaceId') === workspaceId &&
-        allowed.has(doc.get('folderId')) && (!folderId || doc.get('folderId') === folderId))
+      const db = getWorkspaceDb();
+      const refs = [...candidates.keys()].map(id => db.doc(`workspaces/${workspaceId}/documents/${id}`));
+      const live = refs.length ? await db.getAll(...refs) : [];
+      // Re-read ACLs after search, and exclude stale index hits rather than disclose old content.
+      const currentAllowed = new Set((await listAccessibleFolders(workspaceId, actor.role)).map(folder => folder.id));
+      const verified = live.filter(doc => doc.exists && doc.get('workspaceId') === workspaceId &&
+        currentAllowed.has(doc.get('folderId')) && (!folderId || doc.get('folderId') === folderId) &&
+        (!status || doc.get('status') === status) && (!docTypeId || doc.get('docTypeId') === docTypeId) &&
+        (!onlyCheckedOut || Boolean(doc.get('checkedOutBy'))) &&
+        typeof doc.get('updatedAt')?.toMillis === 'function' && doc.get('updatedAt').toMillis() === candidates.get(doc.id));
+      const documents = verified.slice((page - 1) * perPage, page * perPage)
         .map(doc => ({ ...doc.data(), id: doc.id,
           updatedAt: doc.get('updatedAt')?.toDate?.().toISOString() || null,
           createdAt: doc.get('createdAt')?.toDate?.().toISOString() || null }));
-      res.json({ found: result.found || 0, page, perPage, documents });
+      res.json({ found: verified.length, page, perPage, documents });
     } catch (error) {
       console.error('Typesense search failed:', error);
       res.status(503).json({
-        error: error instanceof Error ? error.message : 'Busca central indisponível.',
+        error: 'Busca central indisponível.',
       });
     }
   });

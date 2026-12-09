@@ -290,9 +290,10 @@ export const GedView: React.FC<GedViewProps> = ({
             </button>
 
             <span className="ml-auto text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              {displayedCount} documento(s)
+              {displayedCount} documento(s) {searchResults ? 'verificados' : 'carregados'}
             </span>
           </div>
+          {searchResults && <p className="text-xs text-slate-500">Busca limitada a 250 candidatos do índice. Refine os filtros para localizar outros documentos; alterações recentes podem aguardar indexação.</p>}
           {searchError && (
             <p className="text-xs text-amber-700 dark:text-amber-300" role="status">
               Busca central indisponível ({searchError}). Exibindo apenas os documentos já carregados.

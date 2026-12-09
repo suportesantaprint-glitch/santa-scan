@@ -534,6 +534,7 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           folderAccess(workspaceId, existing().folderId) &&
           folderAccess(workspaceId, incoming().folderId) &&
+          (incoming().folderId == existing().folderId || isWorkspaceAdmin(workspaceId)) &&
           (existing().status != 'expurgo' || isWorkspaceAdmin(workspaceId)) &&
           canWriteWorkspaceData(workspaceId) &&
           (
