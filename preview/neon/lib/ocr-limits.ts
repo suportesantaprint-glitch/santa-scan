@@ -1,5 +1,5 @@
 import { MAX_INDEX_TEXT } from './validation';
-export const LANGUAGES = {por:'Português',spa:'Español',eng:'English','por+spa+eng':'Português + Español + English'} as const;
+export const LANGUAGES = {por:'Português (Brasil)',spa:'Español',eng:'English','por+spa+eng':'Português (Brasil) + Español + English'} as const;
 export type OcrLanguage = keyof typeof LANGUAGES;
 export function languageCodes(value:OcrLanguage):string[] {
   if(!Object.hasOwn(LANGUAGES,value))throw new Error('Idioma inválido.');
