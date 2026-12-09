@@ -11,6 +11,15 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     defaults:
       run:
         working-directory: preview/neon
@@ -21,6 +30,10 @@ jobs:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
       - run: npm test
+      - name: Validate PostgreSQL BPM migrations and transitions
+        env:
+          PGPASSWORD: fixture-only
+        run: psql -h 127.0.0.1 -U fixture -d fixture -v ON_ERROR_STOP=1 -f sql/001_init.sql -f sql/002_text_search.sql -f sql/003_bpm.sql -f tests/bpm.sql
       - run: npm run build
       - run: npm run test:smoke
       - name: Recognize synthetic images in all OCR languages

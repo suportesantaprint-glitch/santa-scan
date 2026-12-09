@@ -31,6 +31,11 @@ try{
   assert.equal(details.status,503);
   assert.equal(details.headers.get('cache-control'),'no-store');
   assert.deepEqual(await details.json(),{error:'Homologação indisponível.'});
+  const processes=await fetch(origin+'/api/processes');
+  assert.equal(processes.status,503);
+  assert.equal(processes.headers.get('cache-control'),'no-store');
+  const crossOriginProcess=await fetch(origin+'/api/processes',{method:'POST',headers:{Origin:'https://untrusted.example','Content-Type':'application/json'},body:'{}'});
+  assert.equal(crossOriginProcess.status,403);
   const assets=['pdf/pdf.worker.min.mjs','tesseract/worker.min.js',...['por','spa','eng'].map(code=>'tesseract/lang/'+code+'.traineddata.gz')];
   for(const asset of assets){
     const response=await fetch(origin+'/ocr-assets/'+asset);
