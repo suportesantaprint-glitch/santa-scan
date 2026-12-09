@@ -8,15 +8,16 @@ export function VerifyEmailScreen({ user }: { user: User }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   async function action(kind: 'resend' | 'check' | 'logout') {
-    if (busy) return;
+    if (busy || auth.currentUser?.uid !== user.uid) return;
     setBusy(true); setMessage(''); setError('');
     try {
       if (kind === 'logout') { await signOut(auth); return; }
       if (kind === 'resend') { await sendEmailVerification(user); setMessage('E-mail de confirmação solicitado. Confira sua caixa de entrada.'); return; }
       await reload(user);
+      if (auth.currentUser?.uid !== user.uid) return;
       if (!user.emailVerified) { setMessage('E-mail ainda não confirmado. Abra o link recebido e tente novamente.'); return; }
       await user.getIdToken(true);
-      window.location.reload();
+      if (auth.currentUser?.uid === user.uid) window.location.reload();
     } catch (err) { setError(authErrorMessage(err)); }
     finally { setBusy(false); }
   }

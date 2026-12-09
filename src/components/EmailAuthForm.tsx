@@ -3,7 +3,7 @@ import { createUserWithEmailAndPassword, sendEmailVerification, sendPasswordRese
 import { auth } from '../firebase';
 import { authErrorMessage } from '../utils/authErrors';
 
-export function EmailAuthForm({ disabled }: { disabled: boolean }) {
+export function EmailAuthForm({ disabled, onBegin, onFinish }: { disabled: boolean; onBegin: () => boolean; onFinish: () => void }) {
   const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -12,7 +12,7 @@ export function EmailAuthForm({ disabled }: { disabled: boolean }) {
   const [error, setError] = useState('');
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || disabled) return;
+    if (busy || disabled || !onBegin()) return;
     setBusy(true); setError(''); setMessage('');
     try {
       if (mode === 'reset') {
@@ -30,7 +30,7 @@ export function EmailAuthForm({ disabled }: { disabled: boolean }) {
       }
       setPassword('');
     } catch (err) { setError(authErrorMessage(err)); }
-    finally { setBusy(false); }
+    finally { setBusy(false); onFinish(); }
   }
   function changeMode(next: typeof mode) { setMode(next); setPassword(''); setError(''); setMessage(''); }
   return <form onSubmit={event => void submit(event)} className="space-y-3">

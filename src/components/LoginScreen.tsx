@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState, useRef } from 'react';
+import { isEmailAuthEnabled } from '../firebase';
 import {
   FileSearch,
   GitBranch,
@@ -21,6 +22,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   loading,
   error,
 }) => {
+  const [emailBusy, setEmailBusy] = useState(false);
+  const operation = useRef<'email' | 'google' | null>(null);
+  function beginEmail(): boolean {
+    if (operation.current || loading) return false;
+    operation.current = 'email'; setEmailBusy(true); return true;
+  }
+  function finishEmail() {
+    if (operation.current === 'email') operation.current = null;
+    setEmailBusy(false);
+  }
+  async function googleLogin() {
+    if (operation.current || loading) return;
+    operation.current = 'google';
+    try { await onLogin(); }
+    finally { if (operation.current === 'google') operation.current = null; }
+  }
   const pillars = [
     {
       icon: ScanLine,
@@ -101,8 +118,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 Entrar no Santa Scan
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-400">
-                Utilize e-mail e senha ou sua conta Google para acessar o repositório
-                documental e suas tarefas de workflow.
+                {isEmailAuthEnabled ? 'Utilize e-mail e senha ou sua conta Google' : 'Utilize sua conta Google'} para acessar o repositório documental e suas tarefas de workflow.
               </p>
             </div>
 
@@ -112,12 +128,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
             )}
 
-            <EmailAuthForm disabled={loading} />
-            <div className="text-center text-xs text-slate-500">ou</div>
+            {isEmailAuthEnabled && <><EmailAuthForm disabled={loading} onBegin={beginEmail} onFinish={finishEmail} /><div className="text-center text-xs text-slate-500">ou</div></>}
             <button
               type="button"
-              disabled={loading}
-              onClick={onLogin}
+              disabled={loading || emailBusy}
+              onClick={() => void googleLogin()}
               className="w-full flex items-center justify-center gap-3 px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
             >
               <ShieldCheck className="w-4 h-4" />

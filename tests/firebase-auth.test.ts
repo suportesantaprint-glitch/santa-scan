@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveWebConfig, DATABASE_ID, TARGET_PROJECT_ID } from '../src/utils/firebaseConfig';
+import { resolveWebConfig, DATABASE_ID, TARGET_PROJECT_ID, emailAuthEnabled } from '../src/utils/firebaseConfig';
 import { authErrorMessage } from '../src/utils/authErrors';
 
 const legacy = { projectId: 'legacy', firestoreDatabaseId: DATABASE_ID };
@@ -16,4 +16,12 @@ test('Firebase config preserves legacy until explicit complete target configurat
 test('Auth errors avoid exposing account existence and raw server messages', () => {
   assert.equal(authErrorMessage({code:'auth/user-not-found'}), authErrorMessage({code:'auth/wrong-password'}));
   assert.ok(!authErrorMessage(new Error('private detail')).includes('private detail'));
+});
+
+test('email authentication only activates for validated target project and rejects mismatched app identity',()=>{
+  assert.equal(emailAuthEnabled(resolveWebConfig(legacy)),false);
+  assert.equal(emailAuthEnabled(resolveWebConfig(legacy,JSON.stringify(target))),true);
+  assert.throws(()=>resolveWebConfig(legacy,'   '));
+  assert.throws(()=>resolveWebConfig(legacy,JSON.stringify({...target,appId:'1:999:web:fixture'})));
+  assert.throws(()=>resolveWebConfig(legacy,JSON.stringify({...target,firestoreDatabaseId:null})));
 });

@@ -1,3 +1,4 @@
+import { GedAclPreflight } from './GedAclPreflight';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Folder as FolderIcon,
@@ -15,12 +16,14 @@ import {
   UserRole,
 } from '../types/santaScan';
 import { createFolder } from '../services/santaScanService';
+import { FolderAccessEditor } from './FolderAccessEditor';
 import { searchWorkspaceDocuments } from '../services/fileService';
 import { formatBytes, formatTimestamp } from '../utils/blobStore';
 import { CheckoutLockText, DocStatusText, SignatureStatusText } from './StatusLabel';
 
 interface GedViewProps {
   workspaceId: string;
+  isAdmin: boolean;
   folders: Folder[];
   documents: DocumentRecord[];
   docTypes: DocumentType[];
@@ -34,6 +37,7 @@ interface GedViewProps {
 
 export const GedView: React.FC<GedViewProps> = ({
   workspaceId,
+  isAdmin,
   folders,
   documents,
   docTypes,
@@ -45,19 +49,26 @@ export const GedView: React.FC<GedViewProps> = ({
   onRefresh,
 }) => {
   const [selectedFolderId, setSelectedFolderId] = useState<string>('all');
+  const [editingAccess, setEditingAccess] = useState(false);
+  const selectedFolder = folders.find(folder => folder.id === selectedFolderId);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | DocumentStatus>('all');
   const [docTypeFilter, setDocTypeFilter] = useState<string>('all');
   const [onlyCheckedOut, setOnlyCheckedOut] = useState(false);
   const [searchPage, setSearchPage] = useState(1);
-  const [searchResults, setSearchResults] = useState<DocumentRecord[] | null>(null);
-  const [searchResultCount, setSearchResultCount] = useState(0);
+  const searchScope = useMemo(() => ({workspaceId, currentUserId, folders, documents, searchQuery, searchPage, statusFilter, docTypeFilter, selectedFolderId, onlyCheckedOut}), [workspaceId, currentUserId, folders, documents, searchQuery, searchPage, statusFilter, docTypeFilter, selectedFolderId, onlyCheckedOut]);
+  const [centralResult, setCentralResult] = useState<{scope: typeof searchScope; documents: DocumentRecord[]; found: number} | null>(null);
+  const currentResult = centralResult?.scope === searchScope ? centralResult : null;
+  const searchResults = currentResult?.documents ?? null;
+  const searchResultCount = currentResult?.found ?? 0;
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
 
   // Create folder modal
   const [showNewFolder, setShowNewFolder] = useState(false);
   const [folderName, setFolderName] = useState('');
+  const [parentFolderId, setParentFolderId] = useState('');
+  const [folderError, setFolderError] = useState('');
   const [folderDept, setFolderDept] = useState('Operações');
   const [folderRetentionId, setFolderRetentionId] = useState('');
   const [savingFolder, setSavingFolder] = useState(false);
@@ -81,28 +92,30 @@ export const GedView: React.FC<GedViewProps> = ({
 
   useEffect(() => {
     let active = true;
-    setSearchResults(null);
+    setCentralResult(null);
     setSearchLoading(true);
     setSearchError(null);
     const timer = window.setTimeout(() => {
       void searchWorkspaceDocuments({
-        workspaceId,
-        query: searchQuery,
-        page: searchPage,
+        workspaceId: searchScope.workspaceId,
+        query: searchScope.searchQuery,
+        page: searchScope.searchPage,
         perPage: 20,
-        status: statusFilter === 'all' ? undefined : statusFilter,
-        docTypeId: docTypeFilter === 'all' ? undefined : docTypeFilter,
-        folderId: selectedFolderId === 'all' ? undefined : selectedFolderId,
-        onlyCheckedOut,
+        status: searchScope.statusFilter === 'all' ? undefined : searchScope.statusFilter,
+        docTypeId: searchScope.docTypeFilter === 'all' ? undefined : searchScope.docTypeFilter,
+        folderId: searchScope.selectedFolderId === 'all' ? undefined : searchScope.selectedFolderId,
+        onlyCheckedOut: searchScope.onlyCheckedOut,
       })
         .then((result) => {
           if (!active) return;
-          setSearchResults(result.documents);
-          setSearchResultCount(result.found);
+          const allowedFolders = new Set(searchScope.folders.map(folder => folder.id));
+          const authorized = result.documents.filter(doc => doc.workspaceId === searchScope.workspaceId && allowedFolders.has(doc.folderId));
+          // If the server result and the current library disagree, do not reveal a stale count.
+          setCentralResult({scope: searchScope, documents: authorized, found: authorized.length === result.documents.length ? result.found : authorized.length});
         })
         .catch((error: unknown) => {
           if (!active) return;
-          setSearchResults(null);
+          setCentralResult(null);
           setSearchError(error instanceof Error ? error.message : 'Busca central indisponível.');
         })
         .finally(() => {
@@ -113,7 +126,7 @@ export const GedView: React.FC<GedViewProps> = ({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [workspaceId, searchQuery, searchPage, statusFilter, docTypeFilter, selectedFolderId, onlyCheckedOut]);
+  }, [searchScope]);
 
   const displayedDocs = searchResults ?? localFilteredDocs;
   const displayedCount = searchResults ? searchResultCount : localFilteredDocs.length;
@@ -122,11 +135,12 @@ export const GedView: React.FC<GedViewProps> = ({
     e.preventDefault();
     if (!folderName.trim()) return;
     setSavingFolder(true);
+    setFolderError('');
     try {
       await createFolder({
         workspaceId,
         name: folderName.trim(),
-        parentId: '',
+        parentId: parentFolderId,
         department: folderDept.trim() || 'Geral',
         retentionPolicyId: folderRetentionId,
         accessRoles: ['admin', 'gestor', 'operador', 'auditor'] as UserRole[],
@@ -134,8 +148,11 @@ export const GedView: React.FC<GedViewProps> = ({
         ownerName: currentUserName,
       });
       setFolderName('');
+      setParentFolderId('');
       setShowNewFolder(false);
       await onRefresh();
+    } catch (error) {
+      setFolderError(error instanceof Error ? error.message : 'Não foi possível criar a pasta.');
     } finally {
       setSavingFolder(false);
     }
@@ -151,7 +168,7 @@ export const GedView: React.FC<GedViewProps> = ({
           </h2>
           <button
             type="button"
-            onClick={() => setShowNewFolder(true)}
+            onClick={() => { setParentFolderId(selectedFolder && !selectedFolder.parentId ? selectedFolder.id : ''); setFolderError(''); setShowNewFolder(true); }}
             className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
           >
             <FolderPlus className="w-3.5 h-3.5" />
@@ -176,7 +193,7 @@ export const GedView: React.FC<GedViewProps> = ({
             <span className="tabular-nums text-slate-400">{documents.length}</span>
           </button>
 
-          {folders.map((folder) => {
+          {[...folders].sort((a, b) => (a.parentId || a.id).localeCompare(b.parentId || b.id) || Number(Boolean(a.parentId)) - Number(Boolean(b.parentId)) || a.name.localeCompare(b.name)).map((folder) => {
             const count = documents.filter((d) => d.folderId === folder.id).length;
             const active = selectedFolderId === folder.id;
             return (
@@ -195,13 +212,16 @@ export const GedView: React.FC<GedViewProps> = ({
               >
                 <span className="inline-flex items-center gap-2 min-w-0">
                   <FolderIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{folder.name}</span>
+                  <span className="truncate">{folder.parentId ? "↳ " : ""}{folder.name}</span>
                 </span>
                 <span className="tabular-nums text-slate-400 shrink-0 ml-2">{count}</span>
               </button>
             );
           })}
         </nav>
+        {isAdmin && selectedFolder && <button type="button" className="w-full border rounded-lg px-3 py-2 text-xs font-medium" onClick={() => setEditingAccess(true)}>Gerenciar permissões da pasta</button>}
+        {isAdmin && selectedFolder && editingAccess && <FolderAccessEditor key={workspaceId + ':' + selectedFolder.id} folder={selectedFolder} onClose={() => setEditingAccess(false)} onRefresh={onRefresh} />}
+        {isAdmin && <GedAclPreflight key={workspaceId} workspaceId={workspaceId} />}
       </aside>
 
       {/* Right: Search & Document Grid */}
@@ -283,9 +303,10 @@ export const GedView: React.FC<GedViewProps> = ({
             </button>
 
             <span className="ml-auto text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              {displayedCount} documento(s)
+              {displayedCount} documento(s) {searchResults ? 'verificados' : 'carregados'}
             </span>
           </div>
+          {searchResults && <p className="text-xs text-slate-500">Busca limitada a 250 candidatos do índice. Refine os filtros para localizar outros documentos; alterações recentes podem aguardar indexação.</p>}
           {searchError && (
             <p className="text-xs text-amber-700 dark:text-amber-300" role="status">
               Busca central indisponível ({searchError}). Exibindo apenas os documentos já carregados.
@@ -426,6 +447,14 @@ export const GedView: React.FC<GedViewProps> = ({
               />
             </div>
             <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1" htmlFor="parent-folder">Pasta principal</label>
+              <select id="parent-folder" value={parentFolderId} onChange={e => setParentFolderId(e.target.value)} className="w-full px-3 py-2 text-sm border rounded-lg dark:bg-slate-800">
+                <option value="">Pasta de nível principal</option>
+                {folders.filter(folder => !folder.parentId).map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+              </select>
+              <p className="text-xs text-slate-500 mt-1">Subpastas respeitam as permissões da pasta principal. Um nível de subpastas é suportado.</p>
+            </div>
+            <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                 Departamento
               </label>
@@ -454,6 +483,7 @@ export const GedView: React.FC<GedViewProps> = ({
                 ))}
               </select>
             </div>
+            {folderError && <p role="alert" className="text-xs text-red-600">{folderError}</p>}
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
