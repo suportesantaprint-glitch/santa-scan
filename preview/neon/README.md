@@ -10,3 +10,7 @@ Configurar um projeto de homologação separado com Root Directory preview/neon 
 ## Verificação adicional
 
 O CI valida a aplicação compilada por HTTP sem credenciais de produção: tela inicial disponível, biblioteca e download negados quando o backend não está configurado e mutações de origem externa rejeitadas. Isso não substitui teste de sessão real. O deploy anterior permanece protegido até a revisão e publicação da nova revisão. As dependências foram consolidadas em package-lock.json, gerado no CI e conferido contra package.json. O pipeline exige npm ci. O novo lockfile ainda deve passar no CI.
+
+## Indexação e busca textual
+
+Migração aditiva 002: coluna de texto limitado a 20.000 caracteres e vetor de busca gerado em português com índice GIN. A pesquisa utiliza plainto_tsquery parametrizado e filtra sempre owner_id da sessão; não retorna texto completo ou conteúdo binário. A interface permite colar texto revisado junto ao upload. Arquivos anteriores são pesquisáveis pelo título e nome. O motor automático OCR ainda não foi implementado; não há integração com serviços externos nesta etapa. Limite de 100 resultados, sem paginação. A migração deve ser testada em branch isolada e aplicada antes de publicar esta revisão. O modo de homologação não aceita documentos reais.

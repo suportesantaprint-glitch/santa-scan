@@ -16,3 +16,14 @@ export function safeFileName(name: string, mime: string): string {
   const extension = mime === 'application/pdf' ? '.pdf' : mime === 'image/png' ? '.png' : '.jpg';
   return (name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0,150) || 'documento') + extension;
 }
+
+export const MAX_INDEX_TEXT = 20000;
+export function indexText(value: unknown): string | null {
+  if (value === null || value === undefined) return '';
+  if (typeof value !== 'string' || value.length > MAX_INDEX_TEXT || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) return null;
+  return value.trim();
+}
+export function searchText(value: string | null): string | null {
+  if (value === null || value.trim() === '') return '';
+  return cleanName(value, 160);
+}
