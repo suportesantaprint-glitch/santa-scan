@@ -96,6 +96,7 @@ export async function ensureUserAndWorkspaceBootstrap(user: User): Promise<{
   profile: UserProfile;
   workspace: Workspace;
 }> {
+  if (!user.emailVerified) throw new Error('Confirme seu e-mail antes de acessar o workspace.');
   const uid = user.uid;
   const displayName = clampStr(
     user.displayName || user.email?.split('@')[0] || 'Usuário Santa Scan',
