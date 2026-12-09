@@ -412,6 +412,53 @@ export function createApiApp() {
 
   // Explicit acknowledgements, not proof of comprehension or a digital signature.
 
+  app.patch('/api/ged/:workspaceId/folders/:folderId/access', async (req, res, next) => {
+    const { workspaceId, folderId } = req.params;
+    res.set('Cache-Control', 'no-store');
+    if (!SAFE_ID.test(workspaceId) || !SAFE_ID.test(folderId)) {
+      res.status(400).json({ error: 'Pasta inválida.' }); return;
+    }
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
+    if (actor.role !== 'admin') { res.status(403).json({ error: 'Somente administradores podem alterar permissões.' }); return; }
+    res.locals.aclActor = actor;
+    next();
+  }, express.json({ limit: '2kb' }), async (req, res) => {
+    const { workspaceId, folderId } = req.params;
+    const actor = res.locals.aclActor as { uid: string; role: string };
+    const validRoles = ['admin', 'gestor', 'operador', 'auditor'];
+    const valid = (value: unknown): value is string[] => Array.isArray(value) && value.length >= 1 &&
+      value.length <= 4 && value.every(role => typeof role === 'string' && validRoles.includes(role)) &&
+      new Set(value).size === value.length;
+    const { accessRoles, expectedRoles } = req.body || {};
+    if (!valid(accessRoles) || !accessRoles.includes('admin') || !valid(expectedRoles)) {
+      res.status(400).json({ error: 'Permissões inválidas; o acesso administrativo deve permanecer.' }); return;
+    }
+    try {
+      const db = getWorkspaceDb();
+      const root = db.collection('workspaces').doc(workspaceId);
+      const result = await db.runTransaction(async tx => {
+        const ref = root.collection('folders').doc(folderId);
+        const [folder, member, workspace] = await Promise.all([tx.get(ref), tx.get(root.collection('members').doc(actor.uid)), tx.get(root)]);
+        if (!workspace.exists || !member.exists || member.get('status') !== 'ativo' || member.get('role') !== 'admin') return 403;
+        if (!folder.exists || folder.get('workspaceId') !== workspaceId) return 404;
+        const previous = folder.get('accessRoles');
+        if (!Array.isArray(previous) || JSON.stringify([...previous].sort()) !== JSON.stringify([...expectedRoles].sort())) return 409;
+        const nextRoles = validRoles.filter(role => accessRoles.includes(role));
+        if (JSON.stringify([...previous].sort()) === JSON.stringify([...nextRoles].sort())) return 200;
+        tx.update(ref, { accessRoles: nextRoles, updatedAt: FieldValue.serverTimestamp() });
+        tx.create(root.collection('auditLogs').doc(), {
+          workspaceId, entityType: 'pasta', entityId: folderId, entityTitle: String(folder.get('name') || folderId).slice(0,120),
+          action: 'PERMISSOES_PASTA_ALTERADAS', details: previous.join(', ') + ' -> ' + nextRoles.join(', '),
+          actorId: actor.uid, actorName: String(member.get('displayName') || actor.uid).slice(0,120), createdAt: FieldValue.serverTimestamp(),
+        });
+        return 200;
+      });
+      if (result !== 200) { res.status(result).json({ error: result === 409 ? 'Permissões alteradas por outro administrador. Atualize a lista.' : 'Pasta indisponível ou acesso negado.' }); return; }
+      res.json({ updated: true });
+    } catch { res.status(503).json({ error: 'Não foi possível alterar permissões.' }); }
+  });
+
   app.get('/api/ged/:workspaceId/library', async (req, res) => {
     const { workspaceId } = req.params;
     res.set('Cache-Control', 'no-store');

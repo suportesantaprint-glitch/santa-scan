@@ -9,3 +9,5 @@ A política reutiliza accessRoles: admin tem acesso administrativo, demais papé
 - Interface administrativa de alteração das permissões e migração/implantação coordenada das regras e backend.
 
 A segunda etapa centraliza BPM, assinaturas e notificações na API filtrada, restringe a auditoria integral a administradores e verifica o destino do upload antes do multipart. Teste REST autenticado do Firestore verifica acesso direto negado. Permanecem bloqueios: UI de permissões, escrita autenticada completa, busca com contagem potencialmente defasada e migração coordenada.
+
+A edição de permissões está disponível para administradores no GED. Usa PATCH autenticado, transação com verificação de membro ativo, controle de concorrência pelas permissões anteriores e auditoria atômica. O acesso administrativo não pode ser removido. A alteração direta de accessRoles pelo SDK cliente é proibida. Não existe herança automática nesta etapa. A contagem da busca, validação de escritas no Firestore e implantação coordenada seguem pendentes.

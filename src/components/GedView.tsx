@@ -15,12 +15,14 @@ import {
   UserRole,
 } from '../types/santaScan';
 import { createFolder } from '../services/santaScanService';
+import { FolderAccessEditor } from './FolderAccessEditor';
 import { searchWorkspaceDocuments } from '../services/fileService';
 import { formatBytes, formatTimestamp } from '../utils/blobStore';
 import { CheckoutLockText, DocStatusText, SignatureStatusText } from './StatusLabel';
 
 interface GedViewProps {
   workspaceId: string;
+  isAdmin: boolean;
   folders: Folder[];
   documents: DocumentRecord[];
   docTypes: DocumentType[];
@@ -34,6 +36,7 @@ interface GedViewProps {
 
 export const GedView: React.FC<GedViewProps> = ({
   workspaceId,
+  isAdmin,
   folders,
   documents,
   docTypes,
@@ -45,6 +48,8 @@ export const GedView: React.FC<GedViewProps> = ({
   onRefresh,
 }) => {
   const [selectedFolderId, setSelectedFolderId] = useState<string>('all');
+  const [editingAccess, setEditingAccess] = useState(false);
+  const selectedFolder = folders.find(folder => folder.id === selectedFolderId);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | DocumentStatus>('all');
   const [docTypeFilter, setDocTypeFilter] = useState<string>('all');
@@ -202,6 +207,8 @@ export const GedView: React.FC<GedViewProps> = ({
             );
           })}
         </nav>
+        {isAdmin && selectedFolder && <button type="button" className="w-full border rounded-lg px-3 py-2 text-xs font-medium" onClick={() => setEditingAccess(true)}>Gerenciar permissões da pasta</button>}
+        {isAdmin && selectedFolder && editingAccess && <FolderAccessEditor key={workspaceId + ':' + selectedFolder.id} folder={selectedFolder} onClose={() => setEditingAccess(false)} onRefresh={onRefresh} />}
       </aside>
 
       {/* Right: Search & Document Grid */}

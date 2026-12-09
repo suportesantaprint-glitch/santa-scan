@@ -413,6 +413,8 @@ function SantaScanWorkspace() {
 
               {activeTab === 'ged' && (
                 <GedView
+                  key={workspace.id}
+                  isAdmin={isAdmin}
                   workspaceId={workspace.id}
                   folders={folders}
                   documents={documents}

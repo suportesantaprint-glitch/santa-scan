@@ -263,3 +263,33 @@ test('related GED modules and direct Firestore reads do not expose restricted re
   });
   assert.equal(upload.status, 403);
 });
+
+test('folder permissions can only be changed by active administrators and are audited atomically', async () => {
+  const admin = await createUser('acl_admin', 'admin');
+  const root = db.doc('workspaces/' + workspace);
+  const folder = root.collection('folders').doc('acl_edit');
+  await folder.set({ workspaceId: workspace, name: 'ACL Test', accessRoles: ['admin', 'operador'] });
+  await root.collection('documents').doc('acl_edit_doc').set({ workspaceId: workspace, folderId: 'acl_edit', version: 1 });
+  const endpoint = base + '/api/ged/' + workspace + '/folders/acl_edit/access';
+  const change = (token: string, accessRoles: string[], expectedRoles = ['admin', 'operador']) => fetch(endpoint, {
+    method: 'PATCH', headers: { ...auth(token), 'Content-Type': 'application/json' }, body: JSON.stringify({ accessRoles, expectedRoles }),
+  });
+  assert.equal((await change(operator, ['admin'])).status, 403);
+  assert.equal((await change(admin, ['operador'])).status, 400);
+  assert.equal((await change(admin, ['admin', 'invalid'])).status, 400);
+  assert.equal((await change(admin, ['admin'])).status, 200);
+  assert.equal((await change(admin, ['admin', 'auditor'])).status, 409);
+  const snapshot = await folder.get();
+  assert.deepEqual(snapshot.get('accessRoles'), ['admin']);
+  const audits = await root.collection('auditLogs').where('entityId', '==', 'acl_edit').get();
+  assert.equal(audits.size, 1);
+  assert.equal(audits.docs[0].get('actorId'), 'acl_admin');
+  assert.equal(audits.docs[0].get('action'), 'PERMISSOES_PASTA_ALTERADAS');
+  const library = await (await fetch(base + '/api/ged/' + workspace + '/library', { headers: auth(operator) })).json();
+  assert.ok(!library.documents.some((d: {id: string}) => d.id === 'acl_edit_doc'));
+  assert.equal((await change(admin, ['admin', 'operador'], ['admin'])).status, 200);
+  const firestore = 'http://127.0.0.1:8080/v1/projects/' + projectId + '/databases/' + databaseId + '/documents/workspaces/' + workspace;
+  assert.equal((await fetch(firestore + '/documents/acl_edit_doc', { headers: auth(operator) })).status, 200);
+  await root.collection('members').doc('acl_admin').update({ status: 'suspenso' });
+  assert.equal((await change(admin, ['admin'])).status, 403);
+});

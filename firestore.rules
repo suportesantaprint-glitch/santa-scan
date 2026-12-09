@@ -466,7 +466,7 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           isWorkspaceAdmin(workspaceId) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'parentId', 'department', 'retentionPolicyId', 'accessRoles', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'parentId', 'department', 'retentionPolicyId', 'updatedAt']);
         allow delete: if isValidId(workspaceId) && isValidId(folderId) && isWorkspaceAdmin(workspaceId);
       }
 
