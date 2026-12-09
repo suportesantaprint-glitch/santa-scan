@@ -7,3 +7,5 @@ textarea{font:inherit;padding:10px;border:1px solid #cbd5e1;border-radius:7px;wi
 .process-card{display:block}.process-card>div{width:100%;min-width:0}.process-card li{margin:8px 0;overflow-wrap:anywhere}.process-card h3{overflow-wrap:anywhere}.process-card ol{padding-left:24px}
 
 .acceptance-panel{border-top:1px solid #cbd5e1;margin-top:16px;padding:16px 0 0;border-left:0;border-right:0;border-bottom:0;border-radius:0}.acceptance-check{display:flex;align-items:flex-start;gap:10px;margin:12px 0}.acceptance-check input{margin-top:4px}.acceptance-panel small{margin:6px 0}.acceptance-panel button{margin-top:8px}
+
+.audit-table{overflow-x:auto}.audit-table table{width:100%;border-collapse:collapse;text-align:left}.audit-table caption{text-align:left;color:#64748b;margin:8px 0}.audit-table th,.audit-table td{padding:10px;border-bottom:1px solid #e2e8f0;vertical-align:top;overflow-wrap:anywhere}.audit-table th{background:#f1f5f9}.audit-table td small{max-width:250px;overflow-wrap:anywhere}
