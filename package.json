@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:api": "tsx --test tests/api-access.test.ts"
+    "test:api": "tsx --test tests/api-access.test.ts tests/firebase-auth.test.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
