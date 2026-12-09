@@ -42,6 +42,9 @@ try{
   assert.equal(acceptance.headers.get('cache-control'),'no-store');
   const forbiddenAcceptance=await fetch(acceptancePath,{method:'POST',headers:{Origin:'https://untrusted.example','Content-Type':'application/json'},body:'{}'});
   assert.equal(forbiddenAcceptance.status,403);
+  const audit=await fetch(origin+'/api/audit');
+  assert.equal(audit.status,503);
+  assert.equal(audit.headers.get('cache-control'),'no-store');
   const assets=['pdf/pdf.worker.min.mjs','tesseract/worker.min.js',...['por','spa','eng'].map(code=>'tesseract/lang/'+code+'.traineddata.gz')];
   for(const asset of assets){
     const response=await fetch(origin+'/ocr-assets/'+asset);
