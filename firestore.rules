@@ -87,9 +87,23 @@ service cloud.firestore {
     // =========================================================================
 
     // The caller supplies a role already resolved from an active workspace member.
+    function rootFolderAllows(workspaceId, folderId, role) {
+      let folder = get(/databases/$(database)/documents/workspaces/$(workspaceId)/folders/$(folderId)).data;
+      return folder.workspaceId == workspaceId && folder.get('parentId', '') == '' &&
+        (role == 'admin' || role in folder.accessRoles);
+    }
+
     function folderAccessForRole(workspaceId, folderId, role) {
       let folder = get(/databases/$(database)/documents/workspaces/$(workspaceId)/folders/$(folderId)).data;
-      return folder.workspaceId == workspaceId && (role == 'admin' || role in folder.accessRoles);
+      let parentId = folder.get('parentId', '');
+      return folder.workspaceId == workspaceId && (role == 'admin' ||
+        (role in folder.accessRoles && (parentId == '' ||
+          (isValidId(parentId) && parentId != folderId && rootFolderAllows(workspaceId, parentId, role)))));
+    }
+
+    function canCreateFolderUnder(workspaceId, folderId, parentId) {
+      return parentId == '' || (isValidId(parentId) && parentId != folderId &&
+        rootFolderAllows(workspaceId, parentId, get(memberPath(workspaceId, request.auth.uid)).data.role));
     }
 
     function folderAccess(workspaceId, folderId) {
@@ -483,7 +497,8 @@ service cloud.firestore {
           incoming().ownerId == request.auth.uid &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
-          canWriteWorkspaceData(workspaceId);
+          canWriteWorkspaceData(workspaceId) &&
+          canCreateFolderUnder(workspaceId, folderId, incoming().parentId);
         allow update: if isValidId(workspaceId) && isValidId(folderId) &&
           isValidFolder(incoming(), workspaceId) &&
           incoming().workspaceId == existing().workspaceId &&
@@ -491,8 +506,8 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           isWorkspaceAdmin(workspaceId) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'parentId', 'department', 'retentionPolicyId', 'updatedAt']);
-        allow delete: if isValidId(workspaceId) && isValidId(folderId) && isWorkspaceAdmin(workspaceId);
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'department', 'retentionPolicyId', 'updatedAt']);
+        allow delete: if false; // Avoid orphaned documents and subfolders until a safe server-side deletion flow exists.
       }
 
       // Retention Policies (Tabela de Temporalidade)

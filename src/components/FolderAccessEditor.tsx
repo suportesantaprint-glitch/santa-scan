@@ -40,7 +40,7 @@ export function FolderAccessEditor({ folder, onClose, onRefresh }: { folder: Fol
   return <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
     <form role="dialog" aria-modal="true" aria-labelledby="folder-access-title" className="bg-white dark:bg-slate-900 border rounded-xl w-full max-w-md p-6 space-y-4" onSubmit={event => { event.preventDefault(); void save(); }}>
       <h3 id="folder-access-title" className="font-semibold">Permissões de {folder.name}</h3>
-      <p className="text-xs text-slate-500">A alteração afeta todos os documentos e módulos vinculados a esta pasta. Não há herança automática entre pastas.</p>
+      <p className="text-xs text-slate-500">A alteração afeta documentos, módulos vinculados e subpastas. O acesso efetivo da subpasta é a interseção com as permissões da pasta principal.</p>
       {options.map(option => <label key={option.value} className="flex items-start gap-3 text-sm border rounded p-3">
         <input type="checkbox" checked={roles.includes(option.value)} disabled={busy || saved || option.value === 'admin'}
           onChange={event => setRoles(previous => event.target.checked ? [...previous, option.value] : previous.filter(role => role !== option.value))} />

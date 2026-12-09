@@ -63,6 +63,8 @@ export const GedView: React.FC<GedViewProps> = ({
   // Create folder modal
   const [showNewFolder, setShowNewFolder] = useState(false);
   const [folderName, setFolderName] = useState('');
+  const [parentFolderId, setParentFolderId] = useState('');
+  const [folderError, setFolderError] = useState('');
   const [folderDept, setFolderDept] = useState('Operações');
   const [folderRetentionId, setFolderRetentionId] = useState('');
   const [savingFolder, setSavingFolder] = useState(false);
@@ -127,11 +129,12 @@ export const GedView: React.FC<GedViewProps> = ({
     e.preventDefault();
     if (!folderName.trim()) return;
     setSavingFolder(true);
+    setFolderError('');
     try {
       await createFolder({
         workspaceId,
         name: folderName.trim(),
-        parentId: '',
+        parentId: parentFolderId,
         department: folderDept.trim() || 'Geral',
         retentionPolicyId: folderRetentionId,
         accessRoles: ['admin', 'gestor', 'operador', 'auditor'] as UserRole[],
@@ -139,8 +142,11 @@ export const GedView: React.FC<GedViewProps> = ({
         ownerName: currentUserName,
       });
       setFolderName('');
+      setParentFolderId('');
       setShowNewFolder(false);
       await onRefresh();
+    } catch (error) {
+      setFolderError(error instanceof Error ? error.message : 'Não foi possível criar a pasta.');
     } finally {
       setSavingFolder(false);
     }
@@ -156,7 +162,7 @@ export const GedView: React.FC<GedViewProps> = ({
           </h2>
           <button
             type="button"
-            onClick={() => setShowNewFolder(true)}
+            onClick={() => { setParentFolderId(selectedFolder && !selectedFolder.parentId ? selectedFolder.id : ''); setFolderError(''); setShowNewFolder(true); }}
             className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
           >
             <FolderPlus className="w-3.5 h-3.5" />
@@ -181,7 +187,7 @@ export const GedView: React.FC<GedViewProps> = ({
             <span className="tabular-nums text-slate-400">{documents.length}</span>
           </button>
 
-          {folders.map((folder) => {
+          {[...folders].sort((a, b) => (a.parentId || a.id).localeCompare(b.parentId || b.id) || Number(Boolean(a.parentId)) - Number(Boolean(b.parentId)) || a.name.localeCompare(b.name)).map((folder) => {
             const count = documents.filter((d) => d.folderId === folder.id).length;
             const active = selectedFolderId === folder.id;
             return (
@@ -200,7 +206,7 @@ export const GedView: React.FC<GedViewProps> = ({
               >
                 <span className="inline-flex items-center gap-2 min-w-0">
                   <FolderIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{folder.name}</span>
+                  <span className="truncate">{folder.parentId ? "↳ " : ""}{folder.name}</span>
                 </span>
                 <span className="tabular-nums text-slate-400 shrink-0 ml-2">{count}</span>
               </button>
@@ -434,6 +440,14 @@ export const GedView: React.FC<GedViewProps> = ({
               />
             </div>
             <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1" htmlFor="parent-folder">Pasta principal</label>
+              <select id="parent-folder" value={parentFolderId} onChange={e => setParentFolderId(e.target.value)} className="w-full px-3 py-2 text-sm border rounded-lg dark:bg-slate-800">
+                <option value="">Pasta de nível principal</option>
+                {folders.filter(folder => !folder.parentId).map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+              </select>
+              <p className="text-xs text-slate-500 mt-1">Subpastas respeitam as permissões da pasta principal. Um nível de subpastas é suportado.</p>
+            </div>
+            <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                 Departamento
               </label>
@@ -462,6 +476,7 @@ export const GedView: React.FC<GedViewProps> = ({
                 ))}
               </select>
             </div>
+            {folderError && <p role="alert" className="text-xs text-red-600">{folderError}</p>}
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"

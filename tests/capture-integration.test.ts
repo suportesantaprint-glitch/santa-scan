@@ -375,3 +375,37 @@ test('Firestore client writes enforce folder access and prevent non-admin moves'
   const moved = await commit(admin, [move('write_other')]);
   assert.equal(moved.status, 200, await moved.text());
 });
+
+test('GED child folders cannot grant access denied by the parent', async () => {
+  const root = db.doc('workspaces/' + workspace);
+  const folders = root.collection('folders');
+  const docs = root.collection('documents');
+  const parent = folders.doc('inherit_root');
+  await parent.set({ workspaceId: workspace, parentId: '', name: 'Root', accessRoles: ['admin'] });
+  await folders.doc('inherit_child').set({ workspaceId: workspace, parentId: 'inherit_root', accessRoles: ['admin','operador'] });
+  await folders.doc('inherit_deep').set({ workspaceId: workspace, parentId: 'inherit_child', accessRoles: ['admin','operador'] });
+  await folders.doc('inherit_orphan').set({ workspaceId: workspace, parentId: 'missing_parent', accessRoles: ['admin','operador'] });
+  const hash = 'a'.repeat(64);
+  for (const folderId of ['inherit_child','inherit_deep','inherit_orphan']) {
+    await docs.doc(folderId + '_doc').set({ workspaceId: workspace, folderId, version: 1, sha256: hash, status: 'indexado' });
+  }
+  const library = base + '/api/ged/' + workspace + '/library';
+  const read = async () => (await (await fetch(library, { headers: auth(operator) })).json()).documents as { id: string }[];
+  assert.ok(!(await read()).some(d => d.id.startsWith('inherit_')));
+  const rest = 'http://127.0.0.1:8080/v1/projects/' + projectId + '/databases/' + databaseId + '/documents/workspaces/' + workspace;
+  const receipt = base + '/api/ged/' + workspace + '/documents/inherit_child_doc/reading-receipts';
+  const confirm = () => fetch(receipt, { method: 'POST', headers: { ...auth(operator), 'Content-Type': 'application/json' }, body: JSON.stringify({ version: 1, sha256: hash, confirmed: true }) });
+  assert.equal((await fetch(rest + '/documents/inherit_child_doc', { headers: auth(operator) })).status, 403);
+  assert.equal((await confirm()).status, 404);
+  const admin = await createUser('inherit_admin','admin');
+  const endpoint = base + '/api/ged/' + workspace + '/folders/inherit_root/access';
+  const change = (accessRoles: string[], expectedRoles: string[]) => fetch(endpoint, { method: 'PATCH', headers: { ...auth(admin), 'Content-Type': 'application/json' }, body: JSON.stringify({ accessRoles, expectedRoles }) });
+  assert.equal((await change(['admin','operador'], ['admin'])).status, 200);
+  assert.ok((await read()).some(d => d.id === 'inherit_child_doc'));
+  assert.ok(!(await read()).some(d => d.id === 'inherit_deep_doc' || d.id === 'inherit_orphan_doc'));
+  assert.equal((await fetch(rest + '/documents/inherit_child_doc', { headers: auth(operator) })).status, 200);
+  assert.equal((await confirm()).status, 201);
+  assert.equal((await change(['admin'], ['admin','operador'])).status, 200);
+  assert.equal((await confirm()).status, 404);
+  assert.ok(!(await read()).some(d => d.id.startsWith('inherit_')));
+});

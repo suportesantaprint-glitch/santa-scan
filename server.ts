@@ -84,20 +84,40 @@ async function authorizeWorkspace(
 }
 
 
-async function canAccessFolder(workspaceId: string, folderId: unknown, role: string): Promise<boolean> {
-  if (typeof folderId !== 'string' || !SAFE_ID.test(folderId)) return false;
-  const folder = await getWorkspaceDb().doc(`workspaces/${workspaceId}/folders/${folderId}`).get();
-  return folder.exists && folder.get('workspaceId') === workspaceId &&
+// One level of subfolders keeps the server and Firestore rules within the same bounded policy.
+type FolderSnapshot = FirebaseFirestore.DocumentSnapshot;
+function folderAllows(folder: FolderSnapshot | undefined, workspaceId: string, role: string): boolean {
+  return !!folder?.exists && folder.get('workspaceId') === workspaceId &&
     (role === 'admin' || (Array.isArray(folder.get('accessRoles')) && folder.get('accessRoles').includes(role)));
+}
+async function canAccessFolder(workspaceId: string, folderId: unknown, role: string,
+  read?: (id: string) => Promise<FolderSnapshot>): Promise<boolean> {
+  if (typeof folderId !== 'string' || !SAFE_ID.test(folderId)) return false;
+  const lookup = read || ((id: string) => getWorkspaceDb().doc(`workspaces/${workspaceId}/folders/${id}`).get());
+  const folder = await lookup(folderId);
+  if (!folderAllows(folder, workspaceId, role)) return false;
+  if (role === 'admin') return true;
+  const parentId = folder.get('parentId') ?? '';
+  if (parentId === '') return true;
+  if (typeof parentId !== 'string' || !SAFE_ID.test(parentId) || parentId === folderId) return false;
+  const parent = await lookup(parentId);
+  return folderAllows(parent, workspaceId, role) && (parent.get('parentId') ?? '') === '';
 }
 
 async function listAccessibleFolders(workspaceId: string, role: string) {
-  const collection = getWorkspaceDb().collection(`workspaces/${workspaceId}/folders`);
-  const scoped = collection.where('workspaceId', '==', workspaceId);
-  const query = role === 'admin' ? scoped : scoped.where('accessRoles', 'array-contains', role);
-  const snapshot = await query.limit(201).get();
+  const snapshot = await getWorkspaceDb().collection(`workspaces/${workspaceId}/folders`)
+    .where('workspaceId', '==', workspaceId).limit(201).get();
   if (snapshot.size > 200) throw new Error('Limite de pastas excedido; paginação necessária.');
-  return snapshot.docs;
+  const byId = new Map(snapshot.docs.map(folder => [folder.id, folder]));
+  return snapshot.docs.filter(folder => {
+    if (!folderAllows(folder, workspaceId, role)) return false;
+    if (role === 'admin') return true;
+    const parentId = folder.get('parentId') ?? '';
+    if (parentId === '') return true;
+    if (typeof parentId !== 'string' || !SAFE_ID.test(parentId) || parentId === folder.id) return false;
+    const parent = byId.get(parentId);
+    return folderAllows(parent, workspaceId, role) && (parent?.get('parentId') ?? '') === '';
+  });
 }
 
 const fileUpload = multer({
@@ -595,10 +615,9 @@ export function createApiApp() {
         if (!document.exists || document.get('workspaceId') !== workspaceId) return 404;
         const folderId = document.get('folderId');
         if (typeof folderId !== 'string' || !SAFE_ID.test(folderId)) return 404;
-        const folder = await tx.get(db.doc(`workspaces/${workspaceId}/folders/${folderId}`));
         const effectiveRole = workspace.get('ownerId') === actor.uid ? 'admin' : member.get('role');
-        if (!folder.exists || folder.get('workspaceId') !== workspaceId ||
-            (effectiveRole !== 'admin' && !(Array.isArray(folder.get('accessRoles')) && folder.get('accessRoles').includes(effectiveRole)))) return 404;
+        if (!await canAccessFolder(workspaceId, folderId, effectiveRole,
+          id => tx.get(db.doc(`workspaces/${workspaceId}/folders/${id}`)))) return 404;
         if (Number(document.get('version')) !== version || String(document.get('sha256')).toLowerCase() !== normalized ||
             ['expurgo', 'expurgo_pendente'].includes(document.get('status'))) return 409;
         if (existing.exists) return 200;
