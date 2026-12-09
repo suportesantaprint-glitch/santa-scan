@@ -9,4 +9,4 @@ Configurar um projeto de homologação separado com Root Directory preview/neon 
 
 ## Verificação adicional
 
-O CI valida a aplicação compilada por HTTP sem credenciais de produção: tela inicial disponível, biblioteca e download negados quando o backend não está configurado e mutações de origem externa rejeitadas. Isso não substitui teste de sessão real. O deploy anterior permanece protegido até a revisão e publicação da nova revisão. Durante a consolidação, o CI emite apenas o lockfile público de dependências, nunca variáveis de ambiente.
+O CI valida a aplicação compilada por HTTP sem credenciais de produção: tela inicial disponível, biblioteca e download negados quando o backend não está configurado e mutações de origem externa rejeitadas. Isso não substitui teste de sessão real. O deploy anterior permanece protegido até a revisão e publicação da nova revisão. As dependências foram consolidadas em package-lock.json, gerado no CI e conferido contra package.json. O pipeline exige npm ci. O novo lockfile ainda deve passar no CI.
