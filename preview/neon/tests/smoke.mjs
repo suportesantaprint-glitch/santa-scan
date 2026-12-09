@@ -50,6 +50,19 @@ try{
   assert.equal(retention.headers.get('cache-control'),'no-store');
   const forbiddenRetention=await fetch(origin+'/api/retention',{method:'POST',headers:{Origin:'https://untrusted.example','Content-Type':'application/json'},body:'{}'});
   assert.equal(forbiddenRetention.status,403);
+  const keys=await fetch(origin+'/api/integration-keys');
+  assert.equal(keys.status,503);
+  assert.equal(keys.headers.get('cache-control'),'no-store');
+  const forbiddenKey=await fetch(origin+'/api/integration-keys',{method:'POST',headers:{Origin:'https://untrusted.example','Content-Type':'application/json'},body:'{}'});
+  assert.equal(forbiddenKey.status,403);
+  const external=await fetch(origin+'/api/integration/v1/documents');
+  assert.equal(external.status,401);
+  assert.equal(external.headers.get('www-authenticate'),'Bearer');
+  const fake=await fetch(origin+'/api/integration/v1/documents',{headers:{Authorization:'Bearer ss_preview_00000000-0000-0000-0000-000000000000.'+'A'.repeat(43)}});
+  assert.equal(fake.status,503);
+  const spec=await fetch(origin+'/api/integration/openapi');
+  assert.equal(spec.status,200);
+  assert.ok((await spec.json()).paths['/api/integration/v1/processes']);
   const assets=['pdf/pdf.worker.min.mjs','tesseract/worker.min.js',...['por','spa','eng'].map(code=>'tesseract/lang/'+code+'.traineddata.gz')];
   for(const asset of assets){
     const response=await fetch(origin+'/ocr-assets/'+asset);
