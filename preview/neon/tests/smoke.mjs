@@ -45,6 +45,11 @@ try{
   const audit=await fetch(origin+'/api/audit');
   assert.equal(audit.status,503);
   assert.equal(audit.headers.get('cache-control'),'no-store');
+  const retention=await fetch(origin+'/api/retention');
+  assert.equal(retention.status,503);
+  assert.equal(retention.headers.get('cache-control'),'no-store');
+  const forbiddenRetention=await fetch(origin+'/api/retention',{method:'POST',headers:{Origin:'https://untrusted.example','Content-Type':'application/json'},body:'{}'});
+  assert.equal(forbiddenRetention.status,403);
   const assets=['pdf/pdf.worker.min.mjs','tesseract/worker.min.js',...['por','spa','eng'].map(code=>'tesseract/lang/'+code+'.traineddata.gz')];
   for(const asset of assets){
     const response=await fetch(origin+'/ocr-assets/'+asset);

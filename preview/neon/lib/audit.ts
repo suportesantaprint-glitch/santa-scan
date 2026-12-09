@@ -1,6 +1,6 @@
 export const AUDIT_LABELS={
  folder_created:'Pasta criada',document_created:'Documento enviado',process_created:'Processo iniciado',
- step_approved:'Etapa aprovada',step_rejected:'Etapa rejeitada',process_cancelled:'Processo cancelado',document_accepted:'Aceite eletrônico registrado',
+ step_approved:'Etapa aprovada',step_rejected:'Etapa rejeitada',process_cancelled:'Processo cancelado',document_accepted:'Aceite eletrônico registrado',retention_classified:'Classificação de temporalidade registrada',
 } as const;
 export type AuditKind=keyof typeof AUDIT_LABELS;
 export type AuditEvent={event_id:string;kind:AuditKind;entity_id:string;document_id:string|null;title:string;created_at:string};
