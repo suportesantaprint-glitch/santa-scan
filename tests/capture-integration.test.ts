@@ -385,8 +385,9 @@ test('GED child folders cannot grant access denied by the parent', async () => {
   await folders.doc('inherit_child').set({ workspaceId: workspace, parentId: 'inherit_root', accessRoles: ['admin','operador'] });
   await folders.doc('inherit_deep').set({ workspaceId: workspace, parentId: 'inherit_child', accessRoles: ['admin','operador'] });
   await folders.doc('inherit_orphan').set({ workspaceId: workspace, parentId: 'missing_parent', accessRoles: ['admin','operador'] });
+  await folders.doc('inherit_null').set({ workspaceId: workspace, parentId: null, accessRoles: ['admin','operador'] });
   const hash = 'a'.repeat(64);
-  for (const folderId of ['inherit_child','inherit_deep','inherit_orphan']) {
+  for (const folderId of ['inherit_child','inherit_deep','inherit_orphan','inherit_null']) {
     await docs.doc(folderId + '_doc').set({ workspaceId: workspace, folderId, version: 1, sha256: hash, status: 'indexado' });
   }
   const library = base + '/api/ged/' + workspace + '/library';
@@ -396,13 +397,14 @@ test('GED child folders cannot grant access denied by the parent', async () => {
   const receipt = base + '/api/ged/' + workspace + '/documents/inherit_child_doc/reading-receipts';
   const confirm = () => fetch(receipt, { method: 'POST', headers: { ...auth(operator), 'Content-Type': 'application/json' }, body: JSON.stringify({ version: 1, sha256: hash, confirmed: true }) });
   assert.equal((await fetch(rest + '/documents/inherit_child_doc', { headers: auth(operator) })).status, 403);
+  assert.equal((await fetch(rest + '/documents/inherit_null_doc', { headers: auth(operator) })).status, 403);
   assert.equal((await confirm()).status, 404);
   const admin = await createUser('inherit_admin','admin');
   const endpoint = base + '/api/ged/' + workspace + '/folders/inherit_root/access';
   const change = (accessRoles: string[], expectedRoles: string[]) => fetch(endpoint, { method: 'PATCH', headers: { ...auth(admin), 'Content-Type': 'application/json' }, body: JSON.stringify({ accessRoles, expectedRoles }) });
   assert.equal((await change(['admin','operador'], ['admin'])).status, 200);
   assert.ok((await read()).some(d => d.id === 'inherit_child_doc'));
-  assert.ok(!(await read()).some(d => d.id === 'inherit_deep_doc' || d.id === 'inherit_orphan_doc'));
+  assert.ok(!(await read()).some(d => d.id === 'inherit_deep_doc' || d.id === 'inherit_orphan_doc' || d.id === 'inherit_null_doc'));
   assert.equal((await fetch(rest + '/documents/inherit_child_doc', { headers: auth(operator) })).status, 200);
   assert.equal((await confirm()).status, 201);
   assert.equal((await change(['admin'], ['admin','operador'])).status, 200);

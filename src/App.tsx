@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   User,
   onAuthStateChanged,
@@ -52,6 +52,8 @@ import { SantaScanLogo } from './components/SantaScanLogo';
 type NavTab = 'dashboard' | 'ged' | 'capture' | 'bpm' | 'sign' | 'governance';
 
 function SantaScanWorkspace() {
+  const sessionEpoch = useRef(0);
+  const loadSequence = useRef(0);
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
@@ -92,10 +94,20 @@ function SantaScanWorkspace() {
     }
   }, [darkMode]);
 
-  const loadAllWorkspaceData = useCallback(async (wsId: string) => {
+  const clearWorkspaceData = useCallback(() => {
+    setMembers([]); setFolders([]); setRetentionPolicies([]); setDocTypes([]);
+    setDocuments([]); setWorkflows([]); setWorkflowInstances([]); setSignatureRequests([]);
+    setAuditLogs([]); setNotifications([]); setSelectedDocId(null); setSelectedDocOverride(null);
+  }, []);
+
+  const loadAllWorkspaceData = useCallback(async (wsId: string, epoch: number) => {
+    if (sessionEpoch.current !== epoch) return;
+    const sequence = ++loadSequence.current;
+    const current = () => sessionEpoch.current === epoch && loadSequence.current === sequence;
     setLoadingData(true);
     try {
       const data = await fetchWorkspaceData(wsId);
+      if (!current()) return;
       setMembers(data.members);
       setFolders(data.folders);
       setRetentionPolicies(data.retentionPolicies);
@@ -106,34 +118,47 @@ function SantaScanWorkspace() {
       setSignatureRequests(data.signatureRequests);
       setAuditLogs(data.auditLogs);
       setNotifications(data.notifications);
+      // A refreshed authorization result supersedes any earlier search result.
+      setSelectedDocOverride(null);
+      setSelectedDocId(id => data.documents.some(doc => doc.id === id) ? id : null);
+    } catch (err) {
+      if (!current()) return;
+      clearWorkspaceData();
+      setProfile(null); setWorkspace(null);
+      setAuthError(err instanceof Error ? err.message : 'Não foi possível validar o acesso ao workspace.');
+      throw err;
     } finally {
-      setLoadingData(false);
+      if (current()) setLoadingData(false);
     }
-  }, []);
+  }, [clearWorkspaceData]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
+      const epoch = ++sessionEpoch.current;
+      ++loadSequence.current;
+      clearWorkspaceData();
+      setProfile(null); setWorkspace(null); setAuthError(null);
+      setLoadingData(false); setSeeding(false); setActiveTab('dashboard');
       setFirebaseUser(user);
       setAuthReady(true);
-      if (user) {
-        try {
-          const boot = await ensureUserAndWorkspaceBootstrap(user);
-          setProfile(boot.profile);
-          setWorkspace(boot.workspace);
-          await loadAllWorkspaceData(boot.workspace.id);
-        } catch (err) {
-          setAuthError(
-            err instanceof Error ? err.message : 'Erro ao inicializar workspace.'
-          );
-        }
-      } else {
-        setProfile(null);
-        setWorkspace(null);
+      if (!user) return;
+      try {
+        const boot = await ensureUserAndWorkspaceBootstrap(user);
+        if (sessionEpoch.current !== epoch || auth.currentUser?.uid !== user.uid) return;
+        setProfile(boot.profile);
+        setWorkspace(boot.workspace);
+        await loadAllWorkspaceData(boot.workspace.id, epoch);
+      } catch (err) {
+        if (sessionEpoch.current !== epoch) return;
+        clearWorkspaceData();
+        setProfile(null); setWorkspace(null);
+        setAuthError(err instanceof Error ? err.message : 'Erro ao inicializar workspace.');
       }
     });
-    return unsub;
-  }, [loadAllWorkspaceData]);
+    return () => { ++sessionEpoch.current; ++loadSequence.current; unsub(); };
+  }, [clearWorkspaceData, loadAllWorkspaceData]);
 
+  const epoch = sessionEpoch.current;
   const handleLogin = async () => {
     setAuthLoading(true);
     setAuthError(null);
@@ -162,9 +187,9 @@ function SantaScanWorkspace() {
         userName: profile.displayName,
         userEmail: firebaseUser.email || 'usuario@santascan.local',
       });
-      await loadAllWorkspaceData(workspace.id);
+      await loadAllWorkspaceData(workspace.id, epoch);
     } finally {
-      setSeeding(false);
+      if (sessionEpoch.current === epoch) setSeeding(false);
     }
   };
 
@@ -424,7 +449,7 @@ function SantaScanWorkspace() {
                   currentUserName={profile.displayName}
                   onSelectDocument={handleSelectDocument}
                   onGoToCapture={() => setActiveTab('capture')}
-                  onRefresh={() => loadAllWorkspaceData(workspace.id)}
+                  onRefresh={() => loadAllWorkspaceData(workspace.id, epoch)}
                 />
               )}
 
@@ -438,7 +463,7 @@ function SantaScanWorkspace() {
                   retentionPolicies={retentionPolicies}
                   currentUserId={firebaseUser.uid}
                   currentUserName={profile.displayName}
-                  onRefresh={() => loadAllWorkspaceData(workspace.id)}
+                  onRefresh={() => loadAllWorkspaceData(workspace.id, epoch)}
                   onGoToGed={() => setActiveTab('ged')}
                 />
               )}
@@ -456,7 +481,7 @@ function SantaScanWorkspace() {
                   isAdmin={isAdmin}
                   members={members}
                   notifications={notifications}
-                  onRefresh={() => loadAllWorkspaceData(workspace.id)}
+                  onRefresh={() => loadAllWorkspaceData(workspace.id, epoch)}
                   onSelectDocument={handleSelectDocument}
                 />
               )}
@@ -469,7 +494,7 @@ function SantaScanWorkspace() {
                   currentUserId={firebaseUser.uid}
                   currentUserName={profile.displayName}
                   currentUserEmail={firebaseUser.email || 'usuario@santascan.local'}
-                  onRefresh={() => loadAllWorkspaceData(workspace.id)}
+                  onRefresh={() => loadAllWorkspaceData(workspace.id, epoch)}
                   onSelectDocument={handleSelectDocument}
                 />
               )}
@@ -485,7 +510,7 @@ function SantaScanWorkspace() {
                   currentUserId={firebaseUser.uid}
                   currentUserName={profile.displayName}
                   isAdmin={isAdmin}
-                  onRefresh={() => loadAllWorkspaceData(workspace.id)}
+                  onRefresh={() => loadAllWorkspaceData(workspace.id, epoch)}
                 />
               )}
             </>
@@ -504,7 +529,7 @@ function SantaScanWorkspace() {
           currentUserEmail={firebaseUser.email || 'usuario@santascan.local'}
           isAdmin={isAdmin}
           onClose={() => setSelectedDocId(null)}
-          onRefresh={() => loadAllWorkspaceData(workspace.id)}
+          onRefresh={() => loadAllWorkspaceData(workspace.id, epoch)}
         />
       )}
     </div>

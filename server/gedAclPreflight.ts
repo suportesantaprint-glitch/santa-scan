@@ -25,10 +25,10 @@ export async function inspectGedAcl(db: Firestore, workspaceId: string) {
     if (!validId(folder.id) || folder.get('workspaceId') !== workspaceId) counts.invalidFolders++;
     const acl = folder.get('accessRoles');
     if (!Array.isArray(acl) || !acl.length || acl.length > 4 || new Set(acl).size !== acl.length || acl.some(role => !roles.includes(role))) counts.invalidRoles++;
-    const parentId = folder.get('parentId') ?? '';
+    const parentId = folder.get('parentId') === undefined ? '' : folder.get('parentId');
     if (parentId !== '') {
       const parent = validId(parentId) ? folders.get(parentId) : undefined;
-      if (!parent || parent.id === folder.id || parent.get('workspaceId') !== workspaceId || (parent.get('parentId') ?? '') !== '') counts.invalidHierarchy++;
+      if (!parent || parent.id === folder.id || parent.get('workspaceId') !== workspaceId || (parent.get('parentId') !== undefined && parent.get('parentId') !== '')) counts.invalidHierarchy++;
     }
   }
   let cursor: QueryDocumentSnapshot | undefined;

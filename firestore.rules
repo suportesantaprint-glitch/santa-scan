@@ -134,12 +134,12 @@ service cloud.firestore {
 
     function documentAccess(workspaceId, docId) {
       let path = /databases/$(database)/documents/workspaces/$(workspaceId)/documents/$(docId);
-      return exists(path) && folderAccess(workspaceId, get(path).data.folderId);
+      return isValidId(docId) && exists(path) && get(path).data.workspaceId == workspaceId && folderAccess(workspaceId, get(path).data.folderId);
     }
 
     function documentAccessAfter(workspaceId, docId) {
       let path = /databases/$(database)/documents/workspaces/$(workspaceId)/documents/$(docId);
-      return existsAfter(path) && folderAccess(workspaceId, getAfter(path).data.folderId);
+      return isValidId(docId) && existsAfter(path) && getAfter(path).data.workspaceId == workspaceId && folderAccess(workspaceId, getAfter(path).data.folderId);
     }
 
     // Validation Blueprints (Pillar 2)

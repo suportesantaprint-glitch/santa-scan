@@ -1,3 +1,4 @@
+import { storageVersion, isSharedRevisionOrigin } from './server/documentVersionPath';
 import { inspectGedAcl } from './server/gedAclPreflight';
 import 'dotenv/config';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -99,11 +100,11 @@ async function canAccessFolder(workspaceId: string, folderId: unknown, role: str
   const folder = await lookup(folderId);
   if (!folderAllows(folder, workspaceId, role)) return false;
   if (role === 'admin') return true;
-  const parentId = folder.get('parentId') ?? '';
+  const parentId = folder.get('parentId') === undefined ? '' : folder.get('parentId');
   if (parentId === '') return true;
   if (typeof parentId !== 'string' || !SAFE_ID.test(parentId) || parentId === folderId) return false;
   const parent = await lookup(parentId);
-  return folderAllows(parent, workspaceId, role) && (parent.get('parentId') ?? '') === '';
+  return folderAllows(parent, workspaceId, role) && (parent.get('parentId') === undefined || parent.get('parentId') === '');
 }
 
 async function listAccessibleFolders(workspaceId: string, role: string) {
@@ -114,11 +115,11 @@ async function listAccessibleFolders(workspaceId: string, role: string) {
   return snapshot.docs.filter(folder => {
     if (!folderAllows(folder, workspaceId, role)) return false;
     if (role === 'admin') return true;
-    const parentId = folder.get('parentId') ?? '';
+    const parentId = folder.get('parentId') === undefined ? '' : folder.get('parentId');
     if (parentId === '') return true;
     if (typeof parentId !== 'string' || !SAFE_ID.test(parentId) || parentId === folder.id) return false;
     const parent = byId.get(parentId);
-    return folderAllows(parent, workspaceId, role) && (parent?.get('parentId') ?? '') === '';
+    return folderAllows(parent, workspaceId, role) && (parent?.get('parentId') === undefined || parent?.get('parentId') === '');
   });
 }
 
@@ -673,17 +674,34 @@ export function createApiApp() {
       }
       res.set('Cache-Control', 'no-store');
       let storagePath = document.get('storagePath') as string | undefined;
+      let sha256: unknown = document.get('sha256');
+      if (versionNumber > Number(document.get('version'))) {
+        res.status(404).json({ error: 'Revisão indisponível.' }); return;
+      }
       if (versionNumber !== Number(document.get('version'))) {
         const versions = await documentRef.collection('versions')
           .where('versionNumber', '==', versionNumber)
-          .limit(1)
+          .limit(2)
           .get();
-        storagePath = versions.docs[0]?.get('storagePath') as string | undefined;
+        const revision = versions.docs[0];
+        if (versions.size !== 1 || revision.get('workspaceId') !== workspaceId || revision.get('docId') !== docId) {
+          res.status(404).json({ error: 'Revisão indisponível.' }); return;
+        }
+        storagePath = revision.get('storagePath') as string | undefined;
+        sha256 = revision.get('sha256');
       }
-      if (!storagePath || !storagePath.startsWith(`workspaces/${workspaceId}/documents/${docId}/versions/${versionNumber}/`)) {
+      const originVersion = storageVersion(workspaceId, docId, versionNumber, storagePath);
+      if (!storagePath || originVersion === null) {
         res.status(404).json({ error: 'Arquivo central desta versão não está disponível.' });
         return;
       }
+      if (originVersion !== versionNumber) {
+        const origins = await documentRef.collection('versions').where('versionNumber','==',originVersion).limit(2).get();
+        if (origins.size !== 1 || !isSharedRevisionOrigin({workspaceId,docId,originVersion,storagePath,sha256,origin:origins.docs[0].data()})) {
+          res.status(404).json({error:'O vínculo com o arquivo da revisão original não pôde ser confirmado.'}); return;
+        }
+      }
+      res.set('Cache-Control','no-store');
 
       const [url] = await getStorageBucket().file(storagePath).getSignedUrl({
         action: 'read',
