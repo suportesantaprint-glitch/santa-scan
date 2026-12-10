@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
+import {WebhookPanel} from './WebhookPanel';
 import {INTEGRATION_SCOPES,type Scope} from '../lib/integration';
 type Key={id:string;label:string;scope:Scope;expires_at:string;requests_today:number;last_seen:string|null;state:'active'|'expired'|'revoked'};
 export function IntegrationPanel({onUnauthorized}:{onUnauthorized:()=>void}){
@@ -28,7 +29,7 @@ export function IntegrationPanel({onUnauthorized}:{onUnauthorized:()=>void}){
   finally{lock.current=false;if(active.current&&!c.signal.aborted)setBusy(false);}
  }
  function create(e:FormEvent){e.preventDefault();if(confirmed)void mutate({operation:'create',label,scope,days,confirmed},true);}
- return <section><div className="actions"><h2>Integrações ERP — API v1</h2><button type="button" disabled={busy||!!token} onClick={()=>setRevision(n=>n+1)}>Atualizar uso</button></div><p>Credenciais de homologação, somente leitura. Uma chave por escopo; validade máxima de 30 dias. Não disponibiliza arquivos, OCR ou alterações. O escopo de eventos permite consultar novos documentos, decisões finais e aceites pelo cursor; não envia webhooks automaticamente. Limite: 60 consultas por minuto e 1.000 por dia por chave (UTC).</p>
+ return <><section><div className="actions"><h2>Integrações ERP — API v1</h2><button type="button" disabled={busy||!!token} onClick={()=>setRevision(n=>n+1)}>Atualizar uso</button></div><p>Credenciais de homologação, somente leitura. Uma chave por escopo; validade máxima de 30 dias. Não disponibiliza arquivos, OCR ou alterações. O escopo de eventos permite consultar novos documentos, decisões finais e aceites pelo cursor; não envia webhooks automaticamente. Limite: 60 consultas por minuto e 1.000 por dia por chave (UTC).</p>
  <p><a href="/api/integration/openapi" target="_blank" rel="noopener noreferrer">Documentação OpenAPI (JSON)</a></p>
  {error&&<p role="alert">{error}</p>}{busy&&<p role="status">Consultando credenciais…</p>}
  {loaded&&<form onSubmit={create}><label>Nome da integração<input required maxLength={80} value={label} onChange={e=>setLabel(e.target.value)} disabled={busy}/></label>
@@ -38,5 +39,5 @@ export function IntegrationPanel({onUnauthorized}:{onUnauthorized:()=>void}){
  <button disabled={busy||!confirmed||items.length>=20||!!token}>Gerar chave</button></form>}
  {token&&<div className="retention-editor"><strong>Copie a chave agora. Ela não será exibida novamente.</strong><input aria-label="Chave de integração recém-gerada" readOnly value={token} onFocus={e=>e.target.select()}/><div className="viewer-controls"><button type="button" onClick={()=>void navigator.clipboard.writeText(token).catch(()=>setError('Copie a chave manualmente.'))}>Copiar chave</button><button type="button" onClick={()=>setToken('')}>Ocultar definitivamente</button></div></div>}
  {items.map(k=><article key={k.id}><span><strong>{k.label}</strong><small>{INTEGRATION_SCOPES[k.scope]} · {k.state==='active'?'Ativa':k.state==='expired'?'Expirada':'Revogada'} · Expira {new Date(k.expires_at).toLocaleString('pt-BR')}</small><small>{k.id}</small><small>Hoje: {k.requests_today}/1.000 consultas admitidas · Última: {k.last_seen?new Date(k.last_seen).toLocaleString('pt-BR'):'Nenhuma'}</small></span><button type="button" disabled={busy||k.state!=='active'||!!token} onClick={()=>{if(window.confirm('Revogar esta chave? A integração deixará de ter acesso.'))void mutate({operation:'revoke',id:k.id});}}>Revogar</button></article>)}
- <small>Limite de 20 chaves históricas por conta. Revogação não apaga registros antigos. Use somente dados sintéticos; o acesso externo ainda depende da proteção Vercel.</small></section>;
+ <small>Limite de 20 chaves históricas por conta. Revogação não apaga registros antigos. Use somente dados sintéticos; o acesso externo ainda depende da proteção Vercel.</small></section><WebhookPanel onUnauthorized={onUnauthorized}/></>;
 }

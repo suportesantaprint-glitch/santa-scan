@@ -55,6 +55,11 @@ try{
   assert.equal(keys.headers.get('cache-control'),'no-store');
   const forbiddenKey=await fetch(origin+'/api/integration-keys',{method:'POST',headers:{Origin:'https://untrusted.example','Content-Type':'application/json'},body:'{}'});
   assert.equal(forbiddenKey.status,403);
+  const destinations=await fetch(origin+'/api/webhook-destinations');
+  assert.equal(destinations.status,503);
+  assert.equal(destinations.headers.get('cache-control'),'no-store');
+  const forbiddenDestination=await fetch(origin+'/api/webhook-destinations',{method:'POST',headers:{Origin:'https://untrusted.example','Content-Type':'application/json'},body:'{}'});
+  assert.equal(forbiddenDestination.status,403);
   const external=await fetch(origin+'/api/integration/v1/documents');
   assert.equal(external.status,401);
   assert.equal(external.headers.get('www-authenticate'),'Bearer');
