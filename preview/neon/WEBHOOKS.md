@@ -24,3 +24,11 @@ O destinatário deve rejeitar IDs já processados com armazenamento persistente 
 5. Testes de concorrência, tentativa duplicada, DNS rebinding, redirect, revogação, isolamento de proprietários e falhas de rede usando destinos de teste controlados.
 
 Nenhum envio externo, alteração de banco ou segredo real foi criado nesta etapa.
+
+## Cadastro preparatório (migração 010)
+
+A tela Integrações ERP inclui cadastro, listagem e revogação de destinos. Somente contas verificadas; a identidade do proprietário é obtida da sessão e não do JSON. Cada conta possui até dez registros históricos, sem reutilização de slot e sem duplicidade de URL canônica. Revogação é idempotente e permanente. A validação aceita apenas HTTPS com domínio e porta padrão, sem credenciais, query ou fragmento. Ela é exclusivamente sintática e não comprova DNS público ou controle do endereço. Não colocar segredos no caminho.
+
+A API não faz DNS, chamadas HTTP, verificação de posse, emissão de segredos ou ativação. Nenhum destino pode se tornar ativo nesta migração. Não aplicar em produção. Na homologação isolada, aplicar a migração 010 com papel de migração e conceder ao papel runtime somente SELECT e INSERT nas duas tabelas; não conceder UPDATE, DELETE ou TRUNCATE. O papel SQL é compartilhado, não RLS; o isolamento de leitura é da API. Validar a autorização de duas contas no navegador e os privilégios reais antes de disponibilizar a interface.
+
+Rotas internas: GET /api/webhook-destinations (lista da conta) e POST /api/webhook-destinations (create com label/url/confirmed, revoke com id). Mutações exigem Origin da aplicação. Sem chaves ou dados reais.
