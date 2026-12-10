@@ -5,6 +5,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
   limit,
   query,
   serverTimestamp,
@@ -258,13 +259,27 @@ export async function fetchWorkspaceData(workspaceId: string) {
         where('workspaceId', '==', workspaceId),
         limit(maxItems)
       );
-      const snap = await getDocs(q);
+      const snap = await getDocsFromServer(q);
       return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T);
     } catch (error) {
       handleFirestoreError(error, OperationType.LIST, path);
     }
   };
 
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sessão expirada.');
+  const libraryRequest = fetch(`/api/ged/${encodeURIComponent(workspaceId)}/library`, {
+    headers: { Authorization: `Bearer ${await user.getIdToken()}` }, cache: 'no-store',
+  }).then(async response => {
+    if (!response.ok) throw new Error('Não foi possível carregar o GED autorizado.');
+    return await response.json() as { folders: Folder[]; documents: DocumentRecord[] };
+  });
+  const relatedRequest = fetch(`/api/ged/${encodeURIComponent(workspaceId)}/related`, {
+    headers: { Authorization: `Bearer ${await user.getIdToken()}` }, cache: 'no-store',
+  }).then(async response => {
+    if (!response.ok) throw new Error('Não foi possível carregar os módulos autorizados.');
+    return await response.json() as { workflowInstances: WorkflowInstance[]; signatureRequests: SignatureRequest[]; auditLogs: AuditLog[]; notifications: WorkspaceNotification[] };
+  });
   const [
     members,
     folders,
@@ -278,30 +293,15 @@ export async function fetchWorkspaceData(workspaceId: string) {
     notifications,
   ] = await Promise.all([
     loadCol<WorkspaceMember>('members', 50),
-    loadCol<Folder>('folders', 100),
+    libraryRequest.then(result => result.folders),
     loadCol<RetentionPolicy>('retentionPolicies', 50),
     loadCol<DocumentType>('docTypes', 50),
-    loadCol<DocumentRecord>('documents', 150),
+    libraryRequest.then(result => result.documents),
     loadCol<WorkflowDefinition>('workflows', 50),
-    loadCol<WorkflowInstance>('workflowInstances', 100),
-    loadCol<SignatureRequest>('signatureRequests', 100),
-    loadCol<AuditLog>('auditLogs', 120),
-    (async (): Promise<WorkspaceNotification[]> => {
-      const userId = auth.currentUser?.uid;
-      if (!userId) return [];
-      const path = `workspaces/${workspaceId}/notifications`;
-      try {
-        const snap = await getDocs(query(
-          collection(db, path),
-          where('workspaceId', '==', workspaceId),
-          where('recipientId', '==', userId),
-          limit(100)
-        ));
-        return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as WorkspaceNotification);
-      } catch (error) {
-        handleFirestoreError(error, OperationType.LIST, path);
-      }
-    })(),
+    relatedRequest.then(result => result.workflowInstances),
+    relatedRequest.then(result => result.signatureRequests),
+    relatedRequest.then(result => result.auditLogs),
+    relatedRequest.then(result => result.notifications),
   ]);
 
   members.sort((a, b) => a.displayName.localeCompare(b.displayName));
@@ -539,6 +539,7 @@ export async function createDocumentRecord(params: {
         workspaceId: params.workspaceId,
         docId,
         versionNumber: 1,
+        folderId: params.folderId,
         file: params.file,
         fileName: params.fileName,
       });
@@ -675,6 +676,7 @@ export async function checkinDocumentVersion(params: {
           workspaceId: params.workspaceId,
           docId: params.docRecord.id,
           versionNumber: nextVersion,
+          folderId: params.docRecord.folderId,
           file: params.newFile,
           fileName: params.newFileName,
         }))
@@ -807,7 +809,7 @@ export async function fetchDocumentDetails(workspaceId: string, docId: string): 
   };
   try {
     const [verSnap, comSnap] = await Promise.all([
-      getDocs(
+      getDocsFromServer(
         query(
           collection(db, verPath),
           where('workspaceId', '==', workspaceId),
@@ -815,7 +817,7 @@ export async function fetchDocumentDetails(workspaceId: string, docId: string): 
           limit(30)
         )
       ),
-      getDocs(
+      getDocsFromServer(
         query(
           collection(db, comPath),
           where('workspaceId', '==', workspaceId),
