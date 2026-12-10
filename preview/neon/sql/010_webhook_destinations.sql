@@ -19,11 +19,11 @@ CREATE TABLE santa_preview.webhook_revocations (
 REVOKE ALL ON santa_preview.webhook_destinations,santa_preview.webhook_revocations FROM PUBLIC;
 -- Existing default privileges may grant UPDATE/DELETE to the runtime.
 -- CI may not provision the runtime role; the deployed preview does.
-DO $
+DO $$
 BEGIN
  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='santa_preview_runtime') THEN
   REVOKE UPDATE, DELETE, TRUNCATE ON santa_preview.webhook_destinations,santa_preview.webhook_revocations FROM santa_preview_runtime;
   GRANT SELECT, INSERT ON santa_preview.webhook_destinations,santa_preview.webhook_revocations TO santa_preview_runtime;
  END IF;
-END $;
+END $$;
 COMMIT;
