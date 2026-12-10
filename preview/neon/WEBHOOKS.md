@@ -32,3 +32,11 @@ A tela Integrações ERP inclui cadastro, listagem e revogação de destinos. So
 A API não faz DNS, chamadas HTTP, verificação de posse, emissão de segredos ou ativação. Nenhum destino pode se tornar ativo nesta migração. Não aplicar em produção. Na homologação isolada, aplicar a migração 010 com papel de migração e conceder ao papel runtime somente SELECT e INSERT nas duas tabelas; não conceder UPDATE, DELETE ou TRUNCATE. O papel SQL é compartilhado, não RLS; o isolamento de leitura é da API. Validar a autorização de duas contas no navegador e os privilégios reais antes de disponibilizar a interface.
 
 Rotas internas: GET /api/webhook-destinations (lista da conta) e POST /api/webhook-destinations (create com label/url/confirmed, revoke com id). Mutações exigem Origin da aplicação. Sem chaves ou dados reais.
+
+## Cofre criptográfico preparatório (migração 011)
+
+Cada geração de segredo utiliza 32 bytes aleatórios. O envelope v1 usa AES-256-GCM com nonce de 12 bytes e tag de 16 bytes. AAD autentica versão, identificador da chave de criptografia, proprietário, destino e UUID da geração. Os campos binários são base64url canônico sem padding. A chave de criptografia de 32 bytes deve ficar fora do banco e do repositório, em um gerenciador de segredos dedicado; nunca usar chaves Bearer ou segredos de sessão.
+
+A tabela mantém gerações versionadas e impede duplicidade de geração e nonce por identificador da chave. O papel do portal não tem nenhum privilégio sobre o cofre; não conceder acesso ao runtime para habilitar emissão. A futura operação de emissão/rotação deve usar papel isolado, autorização reforçada, verificação de propriedade do endpoint, bloqueio transacional e checagem de revogação. A unicidade de nonce pressupõe identificador único por chave real. A política de retenção e descarte de gerações antigas também precisa ser definida antes da ativação.
+
+Nesta etapa não existe API de emissão/rotação, nenhum segredo real é gerado ou armazenado, nenhuma chave é provisionada e nenhum envio é habilitado. Os testes usam material sintético. A migração 011 deve ser validada em branch Neon isolada com o papel runtime sem privilégios antes da aplicação à homologação.
