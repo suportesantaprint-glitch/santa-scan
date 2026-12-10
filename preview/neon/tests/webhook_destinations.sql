@@ -25,4 +25,16 @@ BEGIN
  END;
  IF NOT failed THEN RAISE EXCEPTION 'slot limit bypass'; END IF;
 END $$;
+DO $
+DECLARE relation_name text;
+BEGIN
+ IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='santa_preview_runtime') THEN
+  FOREACH relation_name IN ARRAY ARRAY['santa_preview.webhook_destinations','santa_preview.webhook_revocations'] LOOP
+   IF NOT has_table_privilege('santa_preview_runtime',relation_name,'SELECT') OR NOT has_table_privilege('santa_preview_runtime',relation_name,'INSERT')
+    OR has_table_privilege('santa_preview_runtime',relation_name,'UPDATE') OR has_table_privilege('santa_preview_runtime',relation_name,'DELETE') OR has_table_privilege('santa_preview_runtime',relation_name,'TRUNCATE') THEN
+    RAISE EXCEPTION 'unsafe runtime permissions on %',relation_name;
+   END IF;
+  END LOOP;
+ END IF;
+END $;
 ROLLBACK;
