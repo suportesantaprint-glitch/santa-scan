@@ -65,6 +65,12 @@ try{
   const openapi=await spec.json();
   assert.ok(openapi.paths['/api/integration/v1/processes']);
   assert.ok(openapi.paths['/api/integration/v1/documents'].get.responses['429']);
+  const events=await fetch(origin+'/api/integration/v1/events');
+  assert.equal(events.status,401);
+  assert.equal(events.headers.get('cache-control'),'no-store');
+  const invalidCursor=await fetch(origin+'/api/integration/v1/events?after=-1',{headers:{Authorization:'Bearer ss_preview_00000000-0000-0000-0000-000000000000.'+'A'.repeat(43)}});
+  assert.equal(invalidCursor.status,400);
+  assert.ok(openapi.paths['/api/integration/v1/events']);
   const assets=['pdf/pdf.worker.min.mjs','tesseract/worker.min.js',...['por','spa','eng'].map(code=>'tesseract/lang/'+code+'.traineddata.gz')];
   for(const asset of assets){
     const response=await fetch(origin+'/ocr-assets/'+asset);

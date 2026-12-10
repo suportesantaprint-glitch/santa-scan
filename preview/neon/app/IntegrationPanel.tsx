@@ -28,7 +28,7 @@ export function IntegrationPanel({onUnauthorized}:{onUnauthorized:()=>void}){
   finally{lock.current=false;if(active.current&&!c.signal.aborted)setBusy(false);}
  }
  function create(e:FormEvent){e.preventDefault();if(confirmed)void mutate({operation:'create',label,scope,days,confirmed},true);}
- return <section><div className="actions"><h2>Integrações ERP — API v1</h2><button type="button" disabled={busy||!!token} onClick={()=>setRevision(n=>n+1)}>Atualizar uso</button></div><p>Credenciais de homologação, somente leitura. Uma chave por escopo; validade máxima de 30 dias. Não disponibiliza arquivos, OCR ou alterações. Limite: 60 consultas por minuto e 1.000 por dia por chave (UTC).</p>
+ return <section><div className="actions"><h2>Integrações ERP — API v1</h2><button type="button" disabled={busy||!!token} onClick={()=>setRevision(n=>n+1)}>Atualizar uso</button></div><p>Credenciais de homologação, somente leitura. Uma chave por escopo; validade máxima de 30 dias. Não disponibiliza arquivos, OCR ou alterações. O escopo de eventos permite consultar novos documentos, decisões finais e aceites pelo cursor; não envia webhooks automaticamente. Limite: 60 consultas por minuto e 1.000 por dia por chave (UTC).</p>
  <p><a href="/api/integration/openapi" target="_blank" rel="noopener noreferrer">Documentação OpenAPI (JSON)</a></p>
  {error&&<p role="alert">{error}</p>}{busy&&<p role="status">Consultando credenciais…</p>}
  {loaded&&<form onSubmit={create}><label>Nome da integração<input required maxLength={80} value={label} onChange={e=>setLabel(e.target.value)} disabled={busy}/></label>
