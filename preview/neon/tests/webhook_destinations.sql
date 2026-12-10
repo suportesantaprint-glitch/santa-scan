@@ -25,7 +25,7 @@ BEGIN
  END;
  IF NOT failed THEN RAISE EXCEPTION 'slot limit bypass'; END IF;
 END $$;
-DO $
+DO $$
 DECLARE relation_name text;
 BEGIN
  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='santa_preview_runtime') THEN
@@ -36,5 +36,5 @@ BEGIN
    END IF;
   END LOOP;
  END IF;
-END $;
+END $$;
 ROLLBACK;
