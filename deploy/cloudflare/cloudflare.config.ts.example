@@ -1,0 +1,15 @@
+import { bindings, defineConfig } from 'cf/config';
+import * as entrypoint from './gateway.ts' with { type: 'cf-worker' };
+
+// Copy to cloudflare.config.ts after creating the tunnel and HTTP VPC service.
+// GATEWAY_TOKEN is a Worker secret, never a literal in this file.
+export default defineConfig({
+  worker: {
+    name: 'santa-scan-gateway',
+    entrypoint,
+    compatibilityDate: '2026-12-14',
+    env: {
+      PRIVATE_API: bindings.vpcService({ id: 'REPLACE_WITH_VPC_SERVICE_ID', dev: { remote: true } }),
+    },
+  },
+});

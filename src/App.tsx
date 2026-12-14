@@ -1,10 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState, lazy, Suspense } from 'react';
 import {
   User,
   onAuthStateChanged,
-  signInWithPopup,
   signOut,
-} from 'firebase/auth';
+} from './auth';
 import {
   FolderArchive,
   GitBranch,
@@ -16,9 +15,15 @@ import {
   ScanLine,
   Shield,
   Sun,
+  Building2,
+  UserRound,
+  Settings,
+  Plus,
+  Clock3,
   X,
 } from 'lucide-react';
-import { auth, googleProvider } from './firebase';
+import { auth } from './platform';
+import { loginWithCompany } from './services/authService';
 import {
   AuditLog,
   DocumentRecord,
@@ -40,20 +45,22 @@ import {
 import { seedCorporateWorkspace } from './services/seedService';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginScreen } from './components/LoginScreen';
-import { DashboardView } from './components/DashboardView';
-import { GedView } from './components/GedView';
-import { CaptureOcrView } from './components/CaptureOcrView';
-import { BpmView } from './components/BpmView';
-import { SignatureView } from './components/SignatureView';
-import { GovernanceView } from './components/GovernanceView';
-import { DocumentDetailModal } from './components/DocumentDetailModal';
+const DashboardView = lazy(() => import('./components/DashboardView').then((module) => ({ default: module.DashboardView })));
+const GedView = lazy(() => import('./components/GedView').then((module) => ({ default: module.GedView })));
+const CaptureOcrView = lazy(() => import('./components/CaptureOcrView').then((module) => ({ default: module.CaptureOcrView })));
+const BpmView = lazy(() => import('./components/BpmView').then((module) => ({ default: module.BpmView })));
+const SignatureView = lazy(() => import('./components/SignatureView').then((module) => ({ default: module.SignatureView })));
+const GovernanceView = lazy(() => import('./components/GovernanceView').then((module) => ({ default: module.GovernanceView })));
+const DocumentDetailModal = lazy(() => import('./components/DocumentDetailModal').then((module) => ({ default: module.DocumentDetailModal })));
+import { PageHeading, formatCnpj, roleNames } from './components/WorkspaceUi';
+import { PasswordSettings } from './components/PasswordSettings';
 import { SantaScanLogo } from './components/SantaScanLogo';
 
-type NavTab = 'dashboard' | 'ged' | 'capture' | 'bpm' | 'sign' | 'governance';
+type NavTab = 'dashboard' | 'ged' | 'capture' | 'bpm' | 'sign' | 'governance' | 'account';
 
 function SantaScanWorkspace() {
   const [authReady, setAuthReady] = useState(false);
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [sessionUser, setSessionUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -73,7 +80,15 @@ function SantaScanWorkspace() {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [notifications, setNotifications] = useState<WorkspaceNotification[]>([]);
 
-  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const validTabs: NavTab[] = ['dashboard', 'ged', 'capture', 'bpm', 'sign', 'governance', 'account'];
+  const [activeTab, updateActiveTab] = useState<NavTab>(() => validTabs.includes(location.hash.slice(1) as NavTab) ? location.hash.slice(1) as NavTab : 'dashboard');
+  const [documentSearch, setDocumentSearch] = useState('');
+  const [pageError, setPageError] = useState('');
+  const setActiveTab = (tab: NavTab) => { updateActiveTab(tab); location.hash = tab; setMobileNavOpen(false); };
+  useEffect(() => {
+    const changed = () => { const tab = location.hash.slice(1) as NavTab; updateActiveTab(validTabs.includes(tab) ? tab : 'dashboard'); };
+    window.addEventListener('hashchange', changed); return () => window.removeEventListener('hashchange', changed);
+  }, []);
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [selectedDocOverride, setSelectedDocOverride] = useState<DocumentRecord | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -113,7 +128,7 @@ function SantaScanWorkspace() {
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
-      setFirebaseUser(user);
+      setSessionUser(user);
       setAuthReady(true);
       if (user) {
         try {
@@ -129,19 +144,21 @@ function SantaScanWorkspace() {
       } else {
         setProfile(null);
         setWorkspace(null);
+        setMembers([]); setFolders([]); setDocuments([]); setDocTypes([]); setRetentionPolicies([]);
+        setWorkflows([]); setWorkflowInstances([]); setSignatureRequests([]); setAuditLogs([]); setNotifications([]);
       }
     });
     return unsub;
   }, [loadAllWorkspaceData]);
 
-  const handleLogin = async () => {
+  const handleLogin = async (credentials: { cnpj: string; username: string; password: string }) => {
     setAuthLoading(true);
     setAuthError(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      await loginWithCompany(credentials);
     } catch (err) {
       setAuthError(
-        err instanceof Error ? err.message : 'Não foi possível concluir o login Google.'
+        err instanceof Error ? err.message : 'Não foi possível entrar. Confira CNPJ, usuário e senha.'
       );
     } finally {
       setAuthLoading(false);
@@ -153,16 +170,17 @@ function SantaScanWorkspace() {
   };
 
   const handleSeedWorkspace = async () => {
-    if (!workspace || !firebaseUser || !profile) return;
+    if (!workspace || !sessionUser || !profile) return;
     setSeeding(true);
     try {
       await seedCorporateWorkspace({
         workspaceId: workspace.id,
-        userId: firebaseUser.uid,
+        userId: sessionUser.uid,
         userName: profile.displayName,
-        userEmail: firebaseUser.email || 'usuario@santascan.local',
+        userEmail: sessionUser.email || 'usuario@santascan.local',
       });
       await loadAllWorkspaceData(workspace.id);
+    } catch (err) { setPageError(err instanceof Error ? err.message : 'Não foi possível carregar os exemplos.');
     } finally {
       setSeeding(false);
     }
@@ -176,7 +194,7 @@ function SantaScanWorkspace() {
     );
   }
 
-  if (!firebaseUser) {
+  if (!sessionUser) {
     return (
       <LoginScreen onLogin={handleLogin} loading={authLoading} error={authError} />
     );
@@ -203,9 +221,9 @@ function SantaScanWorkspace() {
     );
   }
 
-  const currentMember = members.find((m) => m.userId === firebaseUser.uid);
+  const currentMember = members.find((m) => m.userId === sessionUser.uid);
   const isAdmin =
-    currentMember?.role === 'admin' || profile.role === 'admin' || workspace.ownerId === firebaseUser.uid;
+    currentMember?.status === 'ativo' && (currentMember.role === 'admin' || workspace.ownerId === sessionUser.uid);
 
   const selectedDoc =
     documents.find((d) => d.id === selectedDocId) ||
@@ -215,181 +233,46 @@ function SantaScanWorkspace() {
     setSelectedDocOverride(doc);
   };
 
-  const navItems: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ className?: string }>; badge?: number }> = [
-    { id: 'dashboard', label: 'Painel Executivo', icon: LayoutDashboard },
-    { id: 'ged', label: 'Repositório GED', icon: FolderArchive, badge: documents.length },
-    { id: 'capture', label: 'Captura & OCR', icon: ScanLine },
-    {
-      id: 'bpm',
-      label: 'Processos BPM',
-      icon: GitBranch,
-      badge: workflowInstances.filter((w) => w.status === 'em_andamento').length,
-    },
-    {
-      id: 'sign',
-      label: 'Santa Sign',
-      icon: PenTool,
-      badge: signatureRequests.filter((s) => s.status === 'pendente').length,
-    },
-    { id: 'governance', label: 'Governança & LGPD', icon: Shield },
+  const pendingTasks = workflowInstances.filter(w => w.status === 'em_andamento' && (isAdmin || (w.currentAssigneeId ? w.currentAssigneeId === sessionUser.uid : w.currentAssigneeRole === currentMember?.role))).length;
+  const navItems = [
+    { id: 'dashboard' as NavTab, label: 'Início', icon: LayoutDashboard, badge: 0 },
+    { id: 'ged' as NavTab, label: 'Meus documentos', icon: FolderArchive, badge: documents.length },
+    { id: 'capture' as NavTab, label: 'Adicionar documento', icon: Plus, badge: 0 },
+    { id: 'bpm' as NavTab, label: 'Pendências', icon: Clock3, badge: pendingTasks },
+    { id: 'sign' as NavTab, label: 'Assinaturas', icon: PenTool, badge: signatureRequests.filter(s => s.status === 'pendente').length },
+    { id: 'governance' as NavTab, label: 'Administração', icon: Settings, badge: 0 },
   ];
-
-  const activeTitle =
-    navItems.find((n) => n.id === activeTab)?.label || 'Santa Scan';
+  const activeTitle = activeTab === 'account' ? 'Minha conta' : navItems.find(n => n.id === activeTab)?.label || 'Início';
+  const navigation = <nav aria-label="Menu principal" className="flex-1 px-3 py-3">
+    <p className="nav-group-label">Dia a dia</p>
+    {navItems.map((item, index) => <React.Fragment key={item.id}>
+      {index === 5 && <p className="nav-group-label">Configurações</p>}
+      <button type="button" className="nav-link" aria-current={activeTab === item.id ? 'page' : undefined} onClick={() => { if (item.id === 'ged') setDocumentSearch(''); setActiveTab(item.id); }}>
+        <item.icon size={19} className="shrink-0" /><span className="flex-1">{item.label}</span>{item.badge > 0 && <span className="count-pill">{item.badge}</span>}
+      </button>
+    </React.Fragment>)}
+  </nav>;
 
   return (
-    <div className="min-h-screen flex bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
-      {/* Desktop Sidebar (256px) */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
-        <div className="h-18 px-4 flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800">
-          <SantaScanLogo size="sm" />
-          <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate text-right">
-            {workspace.plan}
-          </span>
-        </div>
-
-        <nav className="flex-1 p-3 space-y-1">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center justify-between px-3 py-2.5 text-sm rounded-lg transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-blue-700 text-white font-medium'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2.5 truncate">
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </span>
-                {typeof item.badge === 'number' && item.badge > 0 && (
-                  <span
-                    className={`text-xs font-mono tabular-nums ${
-                      active ? 'text-blue-100' : 'text-slate-400'
-                    }`}
-                  >
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-              {profile.displayName}
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              {currentMember?.role || profile.role} · {workspace.plan}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Encerrar Sessão
-          </button>
+    <div className="min-h-screen bg-[#F5F7FB] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
+      <a href="#main-content" onClick={(event) => { event.preventDefault(); document.getElementById('main-content')?.focus(); }} className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 z-[80] btn-primary">Ir para o conteúdo</a>
+      <aside className="hidden lg:flex fixed inset-y-0 left-0 w-[252px] flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 z-30">
+        <div className="h-20 px-6 flex items-center border-b border-slate-100 dark:border-slate-800"><SantaScanLogo size="sm" /></div>
+        <div className="mx-4 mt-5 p-3 rounded-lg bg-slate-50 dark:bg-slate-800 flex gap-3"><Building2 size={18} className="text-slate-400 mt-1 shrink-0" /><div className="min-w-0"><p className="text-xs font-semibold break-words leading-relaxed" title={workspace.name}>{workspace.name}</p><p className="text-[11px] text-slate-500 mt-1">{formatCnpj(workspace.cnpj)}</p></div></div>
+        {navigation}
+        <div className="m-3 p-3 border-t border-slate-100 dark:border-slate-800">
+          <button type="button" className="flex items-center gap-3 w-full text-left py-3" onClick={() => setActiveTab('account')}><span className="rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 w-9 h-9 flex items-center justify-center font-semibold shrink-0">{profile.displayName.charAt(0)}</span><span className="min-w-0"><span className="block text-xs font-semibold truncate">{profile.displayName}</span><span className="block text-xs text-slate-500 mt-1">{roleNames[currentMember?.role || profile.role]}</span></span></button>
+          <button type="button" onClick={handleLogout} className="nav-link text-xs"><LogOut size={16} />Sair da conta</button>
         </div>
       </aside>
-
-      {/* Mobile Drawer */}
-      {mobileNavOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-slate-950/50"
-            onClick={() => setMobileNavOpen(false)}
-          />
-          <aside className="relative w-64 max-w-full bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col z-10">
-            <div className="h-16 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
-              <SantaScanLogo size="sm" />
-              <button
-                type="button"
-                onClick={() => setMobileNavOpen(false)}
-                className="p-1.5 text-slate-500 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <nav className="flex-1 p-3 space-y-1">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveTab(item.id);
-                      setMobileNavOpen(false);
-                    }}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-lg cursor-pointer ${
-                      active
-                        ? 'bg-blue-700 text-white font-medium'
-                        : 'text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-          </aside>
-        </div>
-      )}
-
-      {/* Main Content */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="h-16 px-6 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileNavOpen(true)}
-              aria-label="Abrir menu"
-              className="lg:hidden p-2 text-slate-600 dark:text-slate-300 rounded-lg cursor-pointer"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <div className="flex items-center gap-2 text-sm min-w-0">
-              <span className="text-slate-400 hidden sm:inline">Santa Scan</span>
-              <span className="text-slate-300 dark:text-slate-700 hidden sm:inline">/</span>
-              <h1 className="font-display font-semibold text-slate-900 dark:text-white truncate">
-                {activeTitle}
-              </h1>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => setDarkMode((prev) => !prev)}
-              aria-label="Alternar tema"
-              className="p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-            >
-              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('capture')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <ScanLine className="w-3.5 h-3.5" />
-              Capturar OCR
-            </button>
-          </div>
+      {mobileNavOpen && <div className="fixed inset-0 z-50 lg:hidden flex"><button className="absolute inset-0 bg-slate-950/50" aria-label="Fechar menu" onClick={() => setMobileNavOpen(false)} /><aside className="relative w-[280px] bg-white dark:bg-slate-900 flex flex-col shadow-xl"><div className="h-20 px-5 flex items-center justify-between border-b border-slate-100 dark:border-slate-800"><SantaScanLogo size="sm" /><button aria-label="Fechar menu" className="icon-button" onClick={() => setMobileNavOpen(false)}><X size={20} /></button></div>{navigation}<div className="p-4 border-t border-slate-200 dark:border-slate-800"><button className="nav-link" onClick={() => setActiveTab('account')}><UserRound size={18} />Minha conta</button><button className="nav-link" onClick={handleLogout}><LogOut size={18} />Sair da conta</button></div></aside></div>}
+      <div className="lg:ml-[252px] min-w-0">
+        <header className="h-20 px-4 sm:px-8 bg-white/95 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 sticky top-0 z-20">
+          <div className="flex items-center gap-3 min-w-0"><button type="button" className="icon-button lg:hidden" aria-label="Abrir menu" onClick={() => setMobileNavOpen(true)}><Menu size={21} /></button><h1 className="font-semibold text-sm truncate">{activeTitle}</h1></div>
+          <div className="flex items-center gap-2 sm:gap-4"><span className="text-xs text-slate-400 hidden md:inline">Documentos da sua empresa, em um só lugar.</span><button type="button" onClick={() => setDarkMode(prev => !prev)} aria-label={darkMode ? 'Usar tema claro' : 'Usar tema escuro'} className="icon-button">{darkMode ? <Sun size={18} /> : <Moon size={18} />}</button>{activeTab !== 'capture' && <button type="button" className="btn-primary" onClick={() => setActiveTab('capture')}><Plus size={17} /><span className="hidden sm:inline">Adicionar documento</span><span className="sm:hidden">Adicionar</span></button>}</div>
         </header>
-
-        <main className="flex-1 p-6 max-w-[1440px] w-full mx-auto">
+        <main id="main-content" tabIndex={-1} className="p-4 sm:p-8 max-w-[1440px] mx-auto outline-none">
+          {pageError && <p role="alert" className="feedback-error mb-5">{pageError}</p>}
           {loadingData && documents.length === 0 && folders.length === 0 ? (
             <div className="space-y-4">
               <div className="h-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl animate-pulse" />
@@ -397,28 +280,34 @@ function SantaScanWorkspace() {
             </div>
           ) : (
             <>
+              <Suspense fallback={<div role="status" className="surface p-10 text-center text-sm text-slate-500">Carregando esta página...</div>}>
               {activeTab === 'dashboard' && (
                 <DashboardView
                   documents={documents}
                   folders={folders}
                   workflowInstances={workflowInstances}
                   signatureRequests={signatureRequests}
-                  auditLogs={auditLogs}
-                  seeding={seeding}
-                  onSeedWorkspace={handleSeedWorkspace}
+                  currentUserId={sessionUser.uid}
+                  currentRole={currentMember?.role || profile.role}
+                  isAdmin={isAdmin}
+                  displayName={profile.displayName}
+                  onSearch={(query) => { setDocumentSearch(query); setActiveTab('ged'); }}
                   onNavigate={setActiveTab}
                   onSelectDocument={handleSelectDocument}
                 />
               )}
 
+              {activeTab === 'account' && <><PageHeading title="Minha conta" description="Confira seu acesso e altere sua senha." /><div className="max-w-2xl space-y-5"><div className="surface p-6"><p className="font-semibold">{profile.displayName}</p><p className="text-sm text-slate-500 mt-2">{roleNames[currentMember?.role || profile.role]} · {currentMember?.department}</p><p className="text-sm text-slate-500 mt-2">{workspace.name} · {formatCnpj(workspace.cnpj)}</p></div><PasswordSettings workspaceId={workspace.id} /></div></>}
+
               {activeTab === 'ged' && (
                 <GedView
+                  initialSearch={documentSearch}
                   workspaceId={workspace.id}
                   folders={folders}
                   documents={documents}
                   docTypes={docTypes}
                   retentionPolicies={retentionPolicies}
-                  currentUserId={firebaseUser.uid}
+                  currentUserId={sessionUser.uid}
                   currentUserName={profile.displayName}
                   onSelectDocument={handleSelectDocument}
                   onGoToCapture={() => setActiveTab('capture')}
@@ -434,7 +323,7 @@ function SantaScanWorkspace() {
                   folders={folders}
                   docTypes={docTypes}
                   retentionPolicies={retentionPolicies}
-                  currentUserId={firebaseUser.uid}
+                  currentUserId={sessionUser.uid}
                   currentUserName={profile.displayName}
                   onRefresh={() => loadAllWorkspaceData(workspace.id)}
                   onGoToGed={() => setActiveTab('ged')}
@@ -448,7 +337,7 @@ function SantaScanWorkspace() {
                   instances={workflowInstances}
                   documents={documents}
                   docTypes={docTypes}
-                  currentUserId={firebaseUser.uid}
+                  currentUserId={sessionUser.uid}
                   currentUserName={profile.displayName}
                   currentUserRole={currentMember?.role || profile.role}
                   isAdmin={isAdmin}
@@ -464,9 +353,9 @@ function SantaScanWorkspace() {
                   workspaceId={workspace.id}
                   requests={signatureRequests}
                   documents={documents}
-                  currentUserId={firebaseUser.uid}
+                  currentUserId={sessionUser.uid}
                   currentUserName={profile.displayName}
-                  currentUserEmail={firebaseUser.email || 'usuario@santascan.local'}
+                  currentUserEmail={sessionUser.email || 'usuario@santascan.local'}
                   onRefresh={() => loadAllWorkspaceData(workspace.id)}
                   onSelectDocument={handleSelectDocument}
                 />
@@ -474,18 +363,21 @@ function SantaScanWorkspace() {
 
               {activeTab === 'governance' && (
                 <GovernanceView
+                  seeding={seeding}
+                  onSeedWorkspace={handleSeedWorkspace}
                   workspace={workspace}
                   docTypes={docTypes}
                   retentionPolicies={retentionPolicies}
                   members={members}
                   documents={documents}
                   auditLogs={auditLogs}
-                  currentUserId={firebaseUser.uid}
+                  currentUserId={sessionUser.uid}
                   currentUserName={profile.displayName}
                   isAdmin={isAdmin}
                   onRefresh={() => loadAllWorkspaceData(workspace.id)}
                 />
               )}
+              </Suspense>
             </>
           )}
         </main>
@@ -497,9 +389,9 @@ function SantaScanWorkspace() {
           docRecord={selectedDoc}
           docTypes={docTypes}
           workflows={workflows}
-          currentUserId={firebaseUser.uid}
+          currentUserId={sessionUser.uid}
           currentUserName={profile.displayName}
-          currentUserEmail={firebaseUser.email || 'usuario@santascan.local'}
+          currentUserEmail={sessionUser.email || 'usuario@santascan.local'}
           isAdmin={isAdmin}
           onClose={() => setSelectedDocId(null)}
           onRefresh={() => loadAllWorkspaceData(workspace.id)}
@@ -512,7 +404,7 @@ function SantaScanWorkspace() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <SantaScanWorkspace />
+      <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-slate-500">Carregando Santa Scan...</div>}><SantaScanWorkspace /></Suspense>
     </ErrorBoundary>
   );
 }

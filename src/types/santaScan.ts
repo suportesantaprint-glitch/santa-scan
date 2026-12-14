@@ -75,6 +75,7 @@ export interface WorkspaceMember {
   id: string;
   workspaceId: string;
   userId: string;
+  username?: string;
   displayName: string;
   role: UserRole;
   department: string;

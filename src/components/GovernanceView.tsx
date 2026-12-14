@@ -8,6 +8,9 @@ import {
   Shield,
   Trash2,
   Users,
+  Building2,
+  ArrowLeft,
+  ArrowRight,
 } from 'lucide-react';
 import {
   AuditLog,
@@ -28,8 +31,12 @@ import {
   reindexWorkspaceDocuments,
 } from '../services/santaScanService';
 import { formatTimestamp } from '../utils/blobStore';
+import { CompanySettings, UsersSettings } from './AccessSettings';
+import { PageHeading } from './WorkspaceUi';
 
 interface GovernanceViewProps {
+  seeding: boolean;
+  onSeedWorkspace: () => Promise<void>;
   workspace: Workspace;
   docTypes: DocumentType[];
   retentionPolicies: RetentionPolicy[];
@@ -43,6 +50,7 @@ interface GovernanceViewProps {
 }
 
 export const GovernanceView: React.FC<GovernanceViewProps> = ({
+  seeding, onSeedWorkspace,
   workspace,
   docTypes,
   retentionPolicies,
@@ -54,7 +62,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
   isAdmin,
   onRefresh,
 }) => {
-  const [subTab, setSubTab] = useState<'doctypes' | 'retention' | 'rbac' | 'audit'>('doctypes');
+  const [subTab, setSubTab] = useState<'overview' | 'doctypes' | 'retention' | 'users' | 'company' | 'audit'>('overview');
   const [busy, setBusy] = useState(false);
   const [expungeError, setExpungeError] = useState<string | null>(null);
   const [reindexMessage, setReindexMessage] = useState<string | null>(null);
@@ -76,16 +84,6 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
   const [retInter, setRetInter] = useState(3);
   const [retDest, setRetDest] = useState<'eliminacao' | 'guarda_permanente'>('eliminacao');
   const [retBasis, setRetBasis] = useState('');
-
-  // Member RBAC form
-  const [memUid, setMemUid] = useState('');
-  const [memName, setMemName] = useState('');
-  const [memRole, setMemRole] = useState<UserRole>('operador');
-  const [memDept, setMemDept] = useState('Financeiro');
-
-  // Workspace Settings
-  const [wsName, setWsName] = useState(workspace.name);
-  const [wsCnpj, setWsCnpj] = useState(workspace.cnpj);
 
   // Audit search
   const [auditSearch, setAuditSearch] = useState('');
@@ -131,68 +129,6 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
       });
       setRetName('');
       setRetBasis('');
-      await onRefresh();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleAddMember = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!memUid.trim() || !memName.trim()) return;
-    setBusy(true);
-    try {
-      await upsertWorkspaceMember({
-        workspaceId: workspace.id,
-        memberId: memUid.trim(),
-        displayName: memName.trim(),
-        role: memRole,
-        department: memDept.trim() || 'Geral',
-        status: 'ativo',
-        isNew: true,
-        actorId: currentUserId,
-        actorName: currentUserName,
-      });
-      setMemUid('');
-      setMemName('');
-      await onRefresh();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleUpdateRole = async (m: WorkspaceMember, role: UserRole) => {
-    setBusy(true);
-    try {
-      await upsertWorkspaceMember({
-        workspaceId: workspace.id,
-        memberId: m.userId,
-        displayName: m.displayName,
-        role,
-        department: m.department,
-        status: m.status,
-        isNew: false,
-        actorId: currentUserId,
-        actorName: currentUserName,
-      });
-      await onRefresh();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSaveOrg = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      await updateWorkspaceSettings({
-        workspaceId: workspace.id,
-        name: wsName,
-        cnpj: wsCnpj,
-        plan: workspace.plan,
-        actorId: currentUserId,
-        actorName: currentUserName,
-      });
       await onRefresh();
     } finally {
       setBusy(false);
@@ -268,54 +204,29 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 flex flex-wrap items-center gap-2">
-        {[
-          { id: 'doctypes', label: 'Tipos Documentais & Índices', icon: FileCode },
-          { id: 'retention', label: 'Tabela de Temporalidade', icon: Clock },
-          { id: 'rbac', label: 'Perfis RBAC & Organização', icon: Users },
-          { id: 'audit', label: `Trilha de Auditoria (${auditLogs.length})`, icon: Shield },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const active = subTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setSubTab(tab.id as typeof subTab)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
-                active
-                  ? 'bg-blue-700 text-white'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {tab.label}
-            </button>
-          );
-        })}
-        {isAdmin && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleReindex()}
-            className="ml-auto inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg disabled:opacity-50"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            {busy ? 'Processando...' : 'Reindexar busca'}
-          </button>
-        )}
-      </div>
-      {reindexMessage && (
-        <p role="status" className="text-xs text-slate-600 dark:text-slate-300">
-          {reindexMessage}
-        </p>
-      )}
+      {subTab !== 'overview' && <button type="button" onClick={() => setSubTab('overview')} className="btn-text"><ArrowLeft size={17} />Voltar à Administração</button>}
+      <PageHeading title={{ overview: 'Administração', users: 'Usuários e setores', company: 'Dados da empresa', doctypes: 'Tipos de documento', retention: 'Prazos de guarda', audit: 'Histórico de atividades' }[subTab]}
+        description={{ overview: 'Configure quem usa o sistema e como os documentos da empresa são organizados.', users: 'Gerencie os acessos de funcionários e setores à sua empresa.', company: 'Confira o nome e o CNPJ que identificam sua empresa.', doctypes: 'Defina categorias, como contratos e notas fiscais, e os campos que serão preenchidos em cada uma.', retention: 'Defina por quanto tempo cada tipo de documento deve ser guardado e revise as exclusões pendentes.', audit: 'Consulte quem fez cada alteração, em qual documento e quando.' }[subTab]} />
+      {subTab === 'overview' && <>
+        <div className="grid md:grid-cols-2 gap-4">
+          {[
+            { id: 'users', label: 'Usuários e setores', description: 'Cadastre acessos, escolha permissões e redefina senhas.', detail: `${members.length} acessos cadastrados`, icon: Users },
+            { id: 'company', label: 'Dados da empresa', description: 'Veja o CNPJ de acesso e atualize o nome da empresa.', detail: workspace.name, icon: Building2 },
+            { id: 'doctypes', label: 'Tipos de documento', description: 'Crie categorias e os dados de cada documento, como número, fornecedor e data.', detail: `${docTypes.length} tipos cadastrados`, icon: FileCode },
+            { id: 'retention', label: 'Prazos de guarda', description: 'Organize os prazos de armazenamento e a aprovação de exclusões.', detail: `${retentionPolicies.length} regras cadastradas`, icon: Clock },
+            { id: 'audit', label: 'Histórico de atividades', description: 'Acompanhe alterações de documentos, usuários e processos.', detail: `${auditLogs.length} atividades carregadas`, icon: Shield },
+          ].map(item => <button key={item.id} type="button" onClick={() => setSubTab(item.id as typeof subTab)} className="surface p-6 text-left hover:border-blue-400 transition-colors"><div className="flex gap-4"><span className="p-3 h-fit bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-400 rounded-xl"><item.icon size={22} /></span><div className="min-w-0 flex-1"><h3 className="font-semibold">{item.label}</h3><p className="text-sm text-slate-500 dark:text-slate-400 mt-2 leading-relaxed">{item.description}</p><p className="text-xs text-slate-400 mt-4 truncate">{item.detail}</p></div><ArrowRight size={18} className="text-slate-400 shrink-0 mt-2" /></div></button>)}
+        </div>
+        {isAdmin && documents.length === 0 && <details className="surface p-5"><summary className="cursor-pointer text-sm font-medium">Experimentar com dados de exemplo</summary><p className="text-sm text-slate-500 mt-4 mb-4">Cria pastas, documentos e processos fictícios nesta empresa. Use apenas para conhecer o sistema em um ambiente de teste.</p><button className="btn-secondary" disabled={seeding} onClick={() => { if (window.confirm('Adicionar documentos e processos fictícios a esta empresa?')) void onSeedWorkspace(); }}>{seeding ? 'Adicionando...' : 'Adicionar exemplos de demonstração'}</button></details>}
+      </>}
+      {subTab === 'users' && <UsersSettings workspace={workspace} members={members} currentUserId={currentUserId} currentUserName={currentUserName} isAdmin={isAdmin} onRefresh={onRefresh} />}
+      {subTab === 'company' && <CompanySettings workspace={workspace} currentUserId={currentUserId} currentUserName={currentUserName} isAdmin={isAdmin} onRefresh={onRefresh} />}
 
       {subTab === 'doctypes' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <><p className="section-note mb-5">Exemplo: no tipo “Nota fiscal”, peça número, fornecedor e valor. Esses dados ajudam a organizar e encontrar os arquivos.</p><div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-              Tipos Documentais Cadastrados ({docTypes.length})
+              Tipos cadastrados ({docTypes.length})
             </h3>
             <div className="space-y-3">
               {docTypes.map((dt) => (
@@ -328,7 +239,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
                       {dt.code}
                     </span>
                     <span className="text-slate-400 tabular-nums">
-                      {dt.fields.length} índice(s)
+                      {dt.fields.length} campos
                     </span>
                   </div>
                   <div className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -338,7 +249,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
                     {dt.description}
                   </p>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 pt-1">
-                    Índices: {dt.fields.map((f) => f.label).join(' · ')}
+                    Campos: {dt.fields.map((f) => f.label).join(' · ')}
                   </div>
                 </div>
               ))}
@@ -350,7 +261,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
             className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4"
           >
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-              Novo Tipo Documental &amp; Esquema de Índices
+              Criar tipo de documento
             </h3>
             <div className="grid grid-cols-3 gap-3">
               <div>
@@ -377,7 +288,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
             </div>
             <div>
               <label className="block text-xs text-slate-500 mb-1">
-                Temporalidade Associada
+                Regra de guarda
               </label>
               <select
                 value={dtRetentionId}
@@ -405,7 +316,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Campos de Indexação
+                  Dados a preencher no documento
                 </span>
                 <button
                   type="button"
@@ -423,7 +334,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
                   className="inline-flex items-center gap-1 text-xs text-blue-700 dark:text-blue-400 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  Adicionar Índice
+                  Adicionar campo
                 </button>
               </div>
               {dtFields.map((f, idx) => (
@@ -486,10 +397,10 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
               disabled={busy}
               className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg cursor-pointer"
             >
-              {busy ? 'Salvando...' : 'Cadastrar Tipo Documental'}
+              {busy ? 'Salvando...' : 'Salvar tipo de documento'}
             </button>
           </form>
-        </div>
+        </div></>
       )}
 
       {subTab === 'retention' && (
@@ -498,7 +409,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
           <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                Tabela de Temporalidade Documental
+                Regras de guarda Documental
               </h3>
             </div>
             <table className="w-full text-left border-collapse text-xs">
@@ -537,7 +448,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
             className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4"
           >
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-              Nova Regra de Temporalidade
+              Criar regra de guarda
             </h3>
             <div className="grid grid-cols-3 gap-3">
               <input
@@ -623,10 +534,10 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
           <section className="mt-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                Aprovação de Expurgo ({documents.filter((document) => document.status === 'expurgo_pendente').length})
+                Documentos aguardando exclusão ({documents.filter((document) => document.status === 'expurgo_pendente').length})
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                A exclusão dos binários e metadados só ocorre após aprovação explícita.
+                A exclusão do arquivo e de seu histórico é permanente e exige sua confirmação.
               </p>
             </div>
             {expungeError && (
@@ -667,146 +578,7 @@ export const GovernanceView: React.FC<GovernanceViewProps> = ({
         </>
       )}
 
-      {subTab === 'rbac' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                Controle de Acesso &amp; Perfis RBAC ({members.length})
-              </h3>
-              <span className="text-xs font-mono text-slate-400">
-                Tenant: {workspace.id}
-              </span>
-            </div>
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 bg-slate-50 dark:bg-slate-900">
-                  <th className="py-2.5 px-4">Colaborador</th>
-                  <th className="py-2.5 px-4">Departamento</th>
-                  <th className="py-2.5 px-4">Perfil RBAC</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {members.map((m) => (
-                  <tr key={m.id}>
-                    <td className="py-3 px-4">
-                      <div className="font-semibold text-slate-900 dark:text-white">
-                        {m.displayName}
-                      </div>
-                      <div className="font-mono text-[11px] text-slate-400">{m.userId}</div>
-                    </td>
-                    <td className="py-3 px-4 text-slate-600 dark:text-slate-300">
-                      {m.department}
-                    </td>
-                    <td className="py-3 px-4">
-                      <select
-                        disabled={!isAdmin || busy}
-                        value={m.role}
-                        onChange={(e) => handleUpdateRole(m, e.target.value as UserRole)}
-                        className="px-2.5 py-1 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-900 dark:text-white"
-                      >
-                        <option value="admin">Administrador</option>
-                        <option value="gestor">Gestor Aprovador</option>
-                        <option value="operador">Operador GED</option>
-                        <option value="auditor">Auditor (Somente Leitura)</option>
-                      </select>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="lg:col-span-5 space-y-6">
-            <form
-              onSubmit={handleSaveOrg}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3"
-            >
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                Dados da Organização
-              </h3>
-              <input
-                type="text"
-                required
-                value={wsName}
-                onChange={(e) => setWsName(e.target.value)}
-                placeholder="Nome da Organização"
-                className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
-              />
-              <input
-                type="text"
-                value={wsCnpj}
-                onChange={(e) => setWsCnpj(e.target.value)}
-                placeholder="CNPJ"
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
-              />
-              {isAdmin && (
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg cursor-pointer"
-                >
-                  Atualizar Organização
-                </button>
-              )}
-            </form>
-
-            {isAdmin && (
-              <form
-                onSubmit={handleAddMember}
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3"
-              >
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Vincular Usuário ao Workspace
-                </h3>
-                <input
-                  type="text"
-                  required
-                  placeholder="UID do Usuário"
-                  value={memUid}
-                  onChange={(e) => setMemUid(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
-                />
-                <input
-                  type="text"
-                  required
-                  placeholder="Nome Completo"
-                  value={memName}
-                  onChange={(e) => setMemName(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={memRole}
-                    onChange={(e) => setMemRole(e.target.value as UserRole)}
-                    className="px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
-                  >
-                    <option value="operador">Operador GED</option>
-                    <option value="gestor">Gestor Aprovador</option>
-                    <option value="auditor">Auditor</option>
-                    <option value="admin">Administrador</option>
-                  </select>
-                  <input
-                    type="text"
-                    placeholder="Departamento"
-                    value={memDept}
-                    onChange={(e) => setMemDept(e.target.value)}
-                    className="px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg cursor-pointer"
-                >
-                  Adicionar Membro
-                </button>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
-
+      {subTab === 'doctypes' && isAdmin && <details className="surface p-5"><summary className="text-sm font-medium cursor-pointer">Manutenção da busca</summary><p className="text-sm text-slate-500 mt-4 mb-3">Atualize a busca após uma importação de documentos. Não é necessário para o uso diário.</p><button className="btn-secondary" disabled={busy} onClick={() => void handleReindex()}><RefreshCw size={16} />Atualizar índice de busca</button>{reindexMessage && <p role="status" className="text-sm text-slate-500 mt-3">{reindexMessage}</p>}</details>}
       {subTab === 'audit' && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
           <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

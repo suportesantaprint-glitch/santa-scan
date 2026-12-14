@@ -1,33 +1,40 @@
 {
-  "name": "react-example",
+  "name": "santa-scan",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "start": "node server.ts",
-    "build": "vite build",
+    "start": "node build/server.js",
+    "build": "vite build && node scripts/build-server.mjs",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "clean": "node scripts/clean.mjs",
     "lint": "tsc --noEmit",
-    "test:api": "tsx --test tests/api-access.test.ts"
+    "test:api": "npm test",
+    "build:web": "vite build",
+    "build:windows": "node scripts/build-windows.mjs",
+    "release": "node scripts/release.mjs",
+    "test": "tsx --test tests/*.test.ts",
+    "test:integration": "tsx --test tests/postgres.test.ts tests/gateway.test.ts",
+    "check:deployment": "node scripts/check-deployment.mjs",
+    "check:config": "node scripts/check-config.mjs",
+    "provision:company": "node build/cli/provision-company.js",
+    "reset:password": "node build/cli/reset-password.js",
+    "db:migrate": "node build/cli/migrate.js",
+    "db:check": "node build/cli/check-db.js"
   },
   "dependencies": {
-    "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@google/genai": "^3.8.0",
-    "@tailwindcss/vite": "^4.3.3",
-    "@vitejs/plugin-react": "^6.1.1",
-    "firebase-admin": "^14.5.1",
     "dotenv": "^17.2.3",
-    "eslint": "^10.16.0",
     "express": "^4.21.2",
-    "firebase": "^13.4.0",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "multer": "^2.0.2",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
-    "vite": "^8.3.0"
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/express": "^4.17.21",
@@ -36,9 +43,23 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.2",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2"
+    "typescript": "^5.9.3",
+    "@electric-sql/pglite": "^0.3.16",
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/pg": "^8.23.1",
+    "@vitejs/plugin-react": "^6.1.1",
+    "eslint": "^10.16.0",
+    "vite": "^8.3.0"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "overrides": {
+    "@grpc/grpc-js": "^1.14.7",
+    "tar": "^8.1.8"
   }
 }

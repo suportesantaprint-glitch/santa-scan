@@ -30,7 +30,7 @@ export const DocStatusText: React.FC<{ status: DocumentStatus }> = ({ status }) 
       return (
         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400 whitespace-nowrap">
           <Clock className="w-3.5 h-3.5 shrink-0" />
-          Em Fluxo BPM
+          Em aprovação
         </span>
       );
     case 'arquivado':
@@ -40,11 +40,12 @@ export const DocStatusText: React.FC<{ status: DocumentStatus }> = ({ status }) 
           Arquivado
         </span>
       );
+    case 'expurgo_pendente':
     case 'expurgo':
       return (
         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700 dark:text-red-400 whitespace-nowrap">
           <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-          Para Expurgo
+          Aguardando exclusão
         </span>
       );
     case 'rascunho':
@@ -57,7 +58,7 @@ export const DocStatusText: React.FC<{ status: DocumentStatus }> = ({ status }) 
       return (
         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 dark:text-blue-400 whitespace-nowrap">
           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-          Indexado
+          Disponível
         </span>
       );
   }
@@ -133,7 +134,7 @@ export const CheckoutLockText: React.FC<{ checkedOutByName: string }> = ({
   return (
     <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400 whitespace-nowrap">
       <Lock className="w-3 h-3 shrink-0" />
-      Check-out: {checkedOutByName}
+      Em edição por: {checkedOutByName}
     </span>
   );
 };

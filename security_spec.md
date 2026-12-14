@@ -1,25 +1,37 @@
-# Santa Scan — Security Specification (Phase 0)
+# Controles da implantação PostgreSQL
 
-## 1. Data Invariants
-1. **Tenant Isolation**: Every document, folder, workflow, signature request, retention policy, and audit log must carry `workspaceId` matching its parent `/workspaces/{workspaceId}` path and may only be read or mutated by verified active members of that workspace.
-2. **Identity Integrity**: No user may spoof `ownerId`, `authorId`, `actorId`, or `requesterId`; all creator/actor fields must equal `request.auth.uid`.
-3. **Privilege Escalation Prevention**: Users cannot self-assign `role: "admin"` on `/users/{userId}` or `/workspaces/{workspaceId}/members/{memberId}` unless they are the bootstrapped administrator (`suporte.santaprint@gmail.com` verified) or creating a brand-new workspace they own.
-4. **PII Isolation**: User email addresses reside exclusively at `/users/{userId}/private/info` and are readable only by the owner or global admin.
-5. **Check-out Lock Integrity**: When a GED document is checked out (`checkedOutBy != ""`), only the locking user or a workspace manager/admin may edit metadata, publish a new version, or check it back in.
-6. **Temporal Integrity & Immutability**: `createdAt` and `updatedAt` must equal `request.time`; `createdAt` and `ownerId`/`workspaceId` are immutable after creation.
-7. **Audit Log Immutability**: `auditLogs` entries can never be updated or deleted once recorded.
-8. **Terminal State Locking**: Completed workflows (`aprovado`, `reprovado`, `cancelado`), finalized signature envelopes (`assinado`, `recusado`), and purged documents (`expurgo`) cannot be modified by standard operators.
+## Identidade e isolamento
 
-## 2. The "Dirty Dozen" Adversarial Payloads
-1. **Shadow Field Injection on User Profile**: Creating `/users/u1` with extra `isAdmin: true` field -> `PERMISSION_DENIED` (`hasOnly` check).
-2. **Self-Assigned Admin Role**: Non-bootstrapped user creating `/users/u1` with `role: "admin"` -> `PERMISSION_DENIED`.
-3. **Unverified Email Write**: Authenticated user with `email_verified: false` attempting document create -> `PERMISSION_DENIED`.
-4. **Cross-Tenant Document Read/List**: Member of `ws_A` querying `/workspaces/ws_B/documents` -> `PERMISSION_DENIED`.
-5. **Identity Spoofing on Document**: Creating a document with `ownerId: "other_uid"` -> `PERMISSION_DENIED`.
-6. **Client Timestamp Spoofing**: Creating a document with hardcoded past `createdAt` instead of `request.time` -> `PERMISSION_DENIED`.
-7. **ID Poisoning**: Creating a document at `/workspaces/ws_1/documents/invalid$id` or > 128 chars -> `PERMISSION_DENIED` (`isValidId`).
-8. **Check-out Lock Bypass**: Operator B trying to edit a document currently checked out by Operator A -> `PERMISSION_DENIED`.
-9. **Terminal Workflow Re-opening**: Operator attempting to update a `workflowInstances` document whose status is `aprovado` -> `PERMISSION_DENIED`.
-10. **Audit Log Tampering**: Any user attempting `update` or `delete` on `/workspaces/ws_1/auditLogs/log_1` -> `PERMISSION_DENIED`.
-11. **PII Scraping**: Signed-in non-owner user reading `/users/other_uid/private/info` -> `PERMISSION_DENIED`.
-12. **Unbounded Array / Resource Exhaustion**: Sending 25 tags in `document.tags` or 20,001-char `ocrText` -> `PERMISSION_DENIED`.
+- O CNPJ localiza a empresa; não funciona como senha. CNPJ e usuário são normalizados e validados no servidor.
+- Senhas de 12 a 256 caracteres usam scrypt, salt aleatório e comparação em tempo constante. Contas não são criadas pelo formulário público.
+- O login usa limites compartilhados no PostgreSQL por conta e IP. A senha incorreta não revela dados da empresa ou do usuário.
+- Tokens de sessão são aleatórios; o banco guarda apenas SHA-256. Duração máxima: oito horas. O navegador guarda o token na sessão da aba.
+- Cada requisição consulta o usuário ativo e seu vínculo com a empresa. Troca ou redefinição de senha elimina as sessões; suspensão e revogação de equipamento são verificadas imediatamente.
+- A empresa da sessão determina todos os caminhos e consultas. IDs enviados pelo navegador não substituem essa empresa. Consultas usam parâmetros SQL.
+- Papéis e decisões de processo são verificados no servidor. Auditor não altera registros. O usuário não altera seu próprio papel/status pela interface.
+
+## Documentos, arquivos e histórico
+
+- JSON de registros usa validação Ajv e rejeita campos desconhecidos. Identidade do autor, data, atribuição de tarefas e prazo são determinados/validados no servidor.
+- Operações compostas usam transações e bloqueio da empresa, evitando duas reservas ou versões incompatíveis. O Pool usa o mesmo cliente durante a transação.
+- Arquivos ficam fora da raiz pública, em nomes físicos aleatórios. Download exige sessão ou link HMAC curto. O servidor impede percorrer diretórios ou referenciar arquivo de outra empresa.
+- Upload usa autorização de um uso, válida por dez minutos, com tamanho esperado, hash do arquivo real e associação ao documento. Download temporário expira em cinco minutos.
+- Logs e recibos de leitura são imutáveis, inclusive por triggers PostgreSQL. Recibos exigem confirmação explícita, versão e hash atuais; registrar novamente é idempotente.
+- Aprovação de exclusão exige administrador, estado de retenção apropriado e confirmação da interface. Uma fila persistente permite repetir a remoção física se o disco estiver temporariamente indisponível.
+- O agendador é idempotente para avisos e revisão de documentos vencidos. Não exclui automaticamente por vencimento do prazo.
+
+## Captura e rede
+
+- Pareamento expira em quinze minutos e recebe apenas um PDF de até 3 MiB; o consumo é atômico. Segredo é verificado antes do parsing do corpo.
+- Credenciais de multifuncional são individuais e armazenadas como hash. A listagem não devolve tokens ou hashes; o segredo novo é mostrado uma vez.
+- A API escuta em loopback. PostgreSQL não é publicado no túnel. O gateway encaminha para serviço VPC fixo, sem URL de destino escolhida pelo cliente.
+- Proxy Vercel e Worker compartilham segredo de gateway protegido. Links temporários de arquivo são a exceção pública e continuam validados pela API.
+- A configuração local tem ACLs restritas. Senhas, `.env`, arquivos de clientes e tokens do túnel não são incluídos na entrega.
+
+## Limites e homologação
+
+O OCR envia conteúdo ao Gemini configurado no servidor; habilite apenas conforme a política de tratamento de documentos da empresa. Aceites demonstrativos não assinam o PDF com certificado digital. O core Java não substitui SDK e homologação do fabricante.
+
+Os testes usam um motor PostgreSQL PGlite local em memória; faltam testes na instalação PostgreSQL Windows, túnel e equipamentos reais. Workers VPC é beta. Backups, restauração, monitoramento, certificados de assinatura dos executáveis e capacidade do servidor precisam ser homologados no ambiente do cliente.
+
+Os diretórios Firebase e a prévia Neon preservados no repositório são integrações legadas/separadas. Suas regras não controlam a nova API. Não reaproveite credenciais antigas sem um plano explícito de migração.
