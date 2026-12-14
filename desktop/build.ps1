@@ -1,4 +1,4 @@
-param([string]$NsisPath)
+﻿param([string]$NsisPath)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $binaryDir = Join-Path $PSScriptRoot 'bin'
@@ -12,11 +12,23 @@ if (-not $NsisPath) {
         $toolDir = Join-Path $projectRoot '.tools'
         New-Item -ItemType Directory -Path $toolDir -Force | Out-Null
         $zipPath = Join-Path $toolDir 'nsis-3.13.zip'
-        Invoke-WebRequest 'https://netix.dl.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip' -OutFile $zipPath
-        $hashAlgorithm = [Security.Cryptography.SHA256]::Create()
-        try { $archiveHash = [BitConverter]::ToString($hashAlgorithm.ComputeHash([IO.File]::ReadAllBytes($zipPath))).Replace('-', '') }
-        finally { $hashAlgorithm.Dispose() }
-        if ($archiveHash -ne 'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8') { throw 'Checksum do NSIS inválido.' }
+        $verified = $false
+        $sources = @(
+            'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip',
+            'https://phoenixnap.dl.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip',
+            'https://netix.dl.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip'
+        )
+        foreach ($sourceUrl in $sources) {
+            try {
+                Invoke-WebRequest -UseBasicParsing -Uri $sourceUrl -OutFile $zipPath -TimeoutSec 45
+                $hashAlgorithm = [Security.Cryptography.SHA256]::Create()
+                try { $archiveHash = [BitConverter]::ToString($hashAlgorithm.ComputeHash([IO.File]::ReadAllBytes($zipPath))).Replace('-', '') }
+                finally { $hashAlgorithm.Dispose() }
+                if ($archiveHash -eq 'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8') { $verified = $true; break }
+                Write-Warning ('Espelho NSIS retornou arquivo diferente do SHA256 esperado: ' + ([Uri]$sourceUrl).Host)
+            } catch { Write-Warning ('Espelho NSIS indisponivel: ' + ([Uri]$sourceUrl).Host) }
+        }
+        if (-not $verified) { throw 'Nenhum espelho forneceu o NSIS com o SHA256 esperado. Compilacao interrompida.' }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $toolDir)
     }
