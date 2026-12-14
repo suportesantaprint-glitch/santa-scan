@@ -13,7 +13,10 @@ if (-not $NsisPath) {
         New-Item -ItemType Directory -Path $toolDir -Force | Out-Null
         $zipPath = Join-Path $toolDir 'nsis-3.13.zip'
         Invoke-WebRequest 'https://netix.dl.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip' -OutFile $zipPath
-        if ((Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash -ne 'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8') { throw 'Checksum do NSIS inválido.' }
+        $hashAlgorithm = [Security.Cryptography.SHA256]::Create()
+        try { $archiveHash = [BitConverter]::ToString($hashAlgorithm.ComputeHash([IO.File]::ReadAllBytes($zipPath))).Replace('-', '') }
+        finally { $hashAlgorithm.Dispose() }
+        if ($archiveHash -ne 'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8') { throw 'Checksum do NSIS inválido.' }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $toolDir)
     }
