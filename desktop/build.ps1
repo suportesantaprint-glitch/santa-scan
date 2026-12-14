@@ -20,7 +20,8 @@ if (-not $NsisPath) {
         )
         foreach ($sourceUrl in $sources) {
             try {
-                Invoke-WebRequest -UseBasicParsing -Uri $sourceUrl -OutFile $zipPath -TimeoutSec 45
+                # SourceForge serves an HTML page to the legacy Windows PowerShell user agent.
+                Invoke-WebRequest -UseBasicParsing -UserAgent 'node' -Uri $sourceUrl -OutFile $zipPath -TimeoutSec 45
                 $hashAlgorithm = [Security.Cryptography.SHA256]::Create()
                 try { $archiveHash = [BitConverter]::ToString($hashAlgorithm.ComputeHash([IO.File]::ReadAllBytes($zipPath))).Replace('-', '') }
                 finally { $hashAlgorithm.Dispose() }
