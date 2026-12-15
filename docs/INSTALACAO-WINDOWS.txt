@@ -63,7 +63,7 @@ Santa Sign é um registro demonstrativo de aceite e integridade, sem assinatura 
 
 
 APP NO PAINEL KONICA BIZHUB
-Use SantaScan-Konica-bizhub-0.1.0.zip para implantar o app e o servidor.
+Use SantaScan-Konica-bizhub-0.1.1.zip para implantar o app e o servidor.
 O acesso previsto e https://santa-scan.vercel.app/konica, apos a publicacao.
 Leia LEIA-ME-KONICA.md. Esta modalidade exige navegador e upload digitalizado
 habilitados na bizhub; nao e um instalador OEM universal.

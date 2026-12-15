@@ -1,6 +1,6 @@
 {
   "name": "Santa Scan para bizhub",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "kind": "hosted-web-panel",
   "entryUrl": "https://santa-scan.vercel.app/konica",
   "login": ["cnpj", "username", "password"],

@@ -61,3 +61,9 @@ A suíte atual contém 49 testes, incluindo upload multipart, rejeição acima d
 O modo de origem única mantém interface e upload no gateway. A abertura pode continuar por `https://santa-scan.vercel.app/konica`. O conector Cloudflare voltou a autenticar e permitiu consultar a conta/túneis; os túneis existentes não foram alterados. O servidor informado é outro Windows, ainda sem endereço de acesso ou configuração de banco fornecidos nesta sessão. Não foi ativada uma implantação real.
 
 Esta entrega não garante suporte a todo modelo/firmware: exige navegador, envio digitalizado, HTTPS, permissões e licenças compatíveis. O ZIP é um pacote do app web e servidor, não um instalador OEM/IWS universal. Cada equipamento precisa da conferência física antes de operação.
+
+## Correção do assistente — Konica 0.1.1
+
+O erro `not is not recognized` foi reproduzido no CMD com o lançador anterior em formato LF. A geração dos ZIPs agora garante CRLF nos arquivos CMD/BAT e UTF-8 com BOM nos scripts PowerShell. O lançador é ASCII, chama o PowerShell pelo caminho do Windows e delega a instalação a `InstalarServidor.ps1`, com localização da pasta independente do diretório de trabalho.
+
+A regressão executa os lançadores da raiz e de `deploy/windows` a partir de System32, em uma extração com espaços no nome, pelo próprio CMD. Verifica também pacote incompleto, lançador isolado e preservação de `.env` com `-CheckOnly`. Esses testes não instalam dependências nem alteram banco, senhas ou tarefas. A versão corrigida é `SantaScan-Konica-bizhub-0.1.1.zip`.

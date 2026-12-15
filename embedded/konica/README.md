@@ -40,13 +40,15 @@ O Worker usa o serviço VPC HTTP/túnel preparado em `deploy/cloudflare/`. O gat
 ## Preparar o outro servidor Windows
 
 1. Instale Node.js 22.12+ e PostgreSQL. Crie o banco e a conta pelo SQL incluído; defina a senha pelo pgAdmin/psql.
-2. Extraia o pacote completo para uma pasta definitiva, por exemplo `C:\SantaScan`.
+2. Baixe a versão **0.1.1** e use **Extrair tudo** para uma pasta definitiva, por exemplo `C:\SantaScan`. Não execute o lançador de dentro do ZIP. Mantenha `InstalarServidor.cmd`, `InstalarServidor.ps1` e todas as subpastas juntos.
 3. Execute `InstalarServidor.cmd` como administrador. Ele instala dependências de produção, executa o assistente protegido, migra o banco, instala a tarefa e pede a senha do primeiro administrador.
 4. Se já existe `.env`, preserve-o, execute `npm ci --omit=dev` e `npm run db:migrate`, e acrescente a configuração do painel. Não execute o cadastro inicial novamente sobre uma empresa existente.
 5. Configure o túnel no servidor de destino e publique o gateway e o proxy Vercel. O PostgreSQL fica privado; não abra sua porta no roteador.
 6. Confira `GET /api/health` e `GET /api/ready`. A prontidão verifica também a migração das tabelas do painel.
 
 O primeiro CNPJ é **18.798.287/0001-02 — Santa Print Comércio e Serviços Ltda**. Não existe senha padrão no pacote. Os demais usuários/setores são cadastrados em Administração no sistema principal.
+
+Para conferir o pacote sem instalar dependências, alterar banco, senhas ou tarefas, execute `InstalarServidor.cmd -CheckOnly`. O assistente localiza a pasta pelos próprios arquivos e funciona mesmo quando iniciado de `C:\Windows\System32`. A versão 0.1.1 corrige o formato de linha do CMD e inclui essa conferência na geração Windows do pacote.
 
 ## Configurar a bizhub
 

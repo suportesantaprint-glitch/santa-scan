@@ -27,7 +27,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
       - run: node scripts/build-windows.mjs
+      - run: node scripts/release.mjs
+      - run: node scripts/test-windows-installer.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: santa-scan-windows-installers
@@ -35,3 +39,5 @@ jobs:
             release/*-Setup.exe
             release/SantaScan.exe
             release/SantaScan.exe.config
+            release/SantaScan-Konica-bizhub-0.1.1.zip
+            release/SHA256SUMS.txt
