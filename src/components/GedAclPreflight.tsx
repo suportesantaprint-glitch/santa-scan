@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { auth } from '../firebase';
+import { auth } from '../platform';
 
 interface Report {
   folders: number; documents: number; invalidFolders: number; invalidRoles: number;

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   FileSearch,
   GitBranch,
@@ -10,7 +10,7 @@ import {
 import { SantaScanLogo } from './SantaScanLogo';
 
 interface LoginScreenProps {
-  onLogin: () => Promise<void>;
+  onLogin: (credentials: { cnpj: string; username: string; password: string }) => Promise<void>;
   loading: boolean;
   error: string | null;
 }
@@ -20,26 +20,29 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   loading,
   error,
 }) => {
+  const [cnpj, setCnpj] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const pillars = [
     {
       icon: ScanLine,
-      title: 'Captura Inteligente & OCR',
-      desc: 'Digitalização com extração automática de texto e metadados por IA.',
+      title: 'Digitalize ou envie arquivos',
+      desc: 'Salve PDFs e imagens. A leitura automática de texto ajuda a preencher os dados.',
     },
     {
       icon: FileSearch,
-      title: 'GED & Controle de Versões',
-      desc: 'Taxonomia departamental, check-in/check-out e busca full-text instantânea.',
+      title: 'Encontre seus documentos',
+      desc: 'Organize em pastas, pesquise pelo conteúdo e acompanhe as versões.',
     },
     {
       icon: GitBranch,
-      title: 'BPM & Automação de Fluxos',
-      desc: 'Modelagem de processos com etapas, SLAs, pareceres e protocolo auditável.',
+      title: 'Acompanhe aprovações',
+      desc: 'Envie documentos para os responsáveis e veja em qual etapa eles estão.',
     },
     {
       icon: PenTool,
-      title: 'Santa Sign & Temporalidade',
-      desc: 'Assinatura eletrônica SHA-256, tabela de retenção e trilha LGPD imutável.',
+      title: 'Registre decisões e prazos',
+      desc: 'Veja quem aprovou, o que foi alterado e por quanto tempo guardar cada documento.',
     },
   ];
 
@@ -48,7 +51,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       <header className="w-full max-w-6xl mx-auto px-6 py-6 flex items-center justify-between">
         <SantaScanLogo size="md" />
         <span className="text-xs text-slate-500 dark:text-slate-400">
-          Plataforma Corporativa ECM · GED · BPM
+          Documentos da sua empresa, organizados.
         </span>
       </header>
 
@@ -56,15 +59,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         <div className="lg:col-span-7 space-y-8">
           <div className="space-y-4">
             <p className="text-sm font-medium text-blue-700 dark:text-blue-400">
-              Gestão Documental Corporativa de Ponta a Ponta
+              Santa Scan · Gestão de documentos
             </p>
             <h1 className="text-4xl lg:text-5xl font-display font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
-              Centralize documentos, automatize aprovações e garanta conformidade.
+              Menos procura. Mais organização.
             </h1>
             <p className="text-base text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
-              O Santa Scan reúne captura com OCR inteligente, repositório GED com
-              versionamento e bloqueio de edição, motor de fluxos BPM, assinatura
-              eletrônica e tabela de temporalidade em um único ambiente.
+              Guarde notas, contratos e arquivos da empresa em um só lugar.
+              Encontre o documento certo e acompanhe quem precisa conferir ou aprovar.
             </p>
           </div>
 
@@ -94,14 +96,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400 text-xs">
                 <Lock className="w-4 h-4" />
-                <span>Acesso Autenticado · Tenant Isolado</span>
+                <span>Acesso da sua empresa</span>
               </div>
               <h2 className="text-2xl font-display font-bold text-slate-900 dark:text-white">
                 Entrar no Santa Scan
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-400">
-                Utilize sua conta Google corporativa para acessar o repositório
-                documental e suas tarefas de workflow.
+                Informe o CNPJ da empresa e o usuário e senha do funcionário ou setor.
               </p>
             </div>
 
@@ -111,30 +112,51 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
             )}
 
-            <button
-              type="button"
-              disabled={loading}
-              onClick={onLogin}
-              className="w-full flex items-center justify-center gap-3 px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              {loading ? 'Autenticando...' : 'Entrar com Google Corporativo'}
-            </button>
+            <form className="space-y-4" onSubmit={async (event) => {
+              event.preventDefault();
+              try { await onLogin({ cnpj, username, password }); }
+              finally { setPassword(''); }
+            }}>
+              <label className="block text-sm text-slate-700 dark:text-slate-300">
+                CNPJ da empresa
+                <input name="organization" type="text" autoComplete="organization" required maxLength={18}
+                  value={cnpj} onChange={(e) => setCnpj(e.target.value.toUpperCase())}
+                  placeholder="00.000.000/0000-00" disabled={loading}
+                  className="mt-1 w-full px-3 py-2.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800" />
+              </label>
+              <label className="block text-sm text-slate-700 dark:text-slate-300">
+                Usuário do funcionário ou setor
+                <input name="username" type="text" autoComplete="username" required maxLength={80}
+                  value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Ex.: maria.silva ou financeiro" disabled={loading}
+                  className="mt-1 w-full px-3 py-2.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800" />
+              </label>
+              <label className="block text-sm text-slate-700 dark:text-slate-300">
+                Senha
+                <input name="password" type="password" autoComplete="current-password" required maxLength={256}
+                  value={password} onChange={(e) => setPassword(e.target.value)} disabled={loading}
+                  className="mt-1 w-full px-3 py-2.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800" />
+              </label>
+              <button type="submit" disabled={loading}
+                className="w-full flex items-center justify-center gap-3 px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer">
+                <ShieldCheck className="w-4 h-4" />{loading ? 'Entrando...' : 'Entrar no Santa Scan'}
+              </button>
+              <p className="text-xs text-slate-500">Esqueceu sua senha? Solicite a redefinição ao administrador da empresa.</p>
+            </form>
 
             <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-              <span>Auditoria &amp; LGPD</span>
+              <span>Acesso por empresa</span>
               <span aria-hidden="true">·</span>
-              <span>SHA-256 Verificado</span>
+              <span>Histórico de alterações</span>
               <span aria-hidden="true">·</span>
-              <span>RBAC Nativo</span>
+              <span>Permissões por usuário</span>
             </div>
           </div>
         </div>
       </main>
 
       <footer className="w-full max-w-6xl mx-auto px-6 py-6 text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between border-t border-slate-200/70 dark:border-slate-800">
-        <span>Santa Scan ECM</span>
-        <span>Segurança, Rastreabilidade e Governança Documental</span>
+        <span>Santa Scan</span>
+        <span>Organização para o seu dia a dia</span>
       </footer>
     </div>
   );

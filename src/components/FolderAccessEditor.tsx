@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { auth } from '../firebase';
+import { auth } from '../platform';
 import type { Folder, UserRole } from '../types/santaScan';
 
 const options: { value: UserRole; label: string; description: string }[] = [
@@ -10,8 +10,8 @@ const options: { value: UserRole; label: string; description: string }[] = [
 ];
 
 export function FolderAccessEditor({ folder, onClose, onRefresh }: { folder: Folder; onClose: () => void; onRefresh: () => Promise<void> }) {
-  const [expectedRoles] = useState(() => [...folder.accessRoles]);
-  const [roles, setRoles] = useState<UserRole[]>(() => ['admin', ...folder.accessRoles.filter(role => role !== 'admin')]);
+  const [expectedRoles] = useState(() => Array.isArray(folder.accessRoles) ? [...folder.accessRoles] : []);
+  const [roles, setRoles] = useState<UserRole[]>(() => ['admin', ...expectedRoles.filter(role => role !== 'admin')]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);

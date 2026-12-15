@@ -1,3 +1,4 @@
+import { PageHeading } from './WorkspaceUi';
 import React, { useState } from 'react';
 import { auth } from '../firebase';
 import { EmbeddedDevices } from './EmbeddedDevices';
@@ -23,6 +24,7 @@ import {
   computeSha256Hex,
   formatBytes,
 } from '../utils/blobStore';
+import { deleteUnreferencedUpload, getAuthHeaders, uploadDocumentFile } from '../services/fileService';
 
 interface CaptureOcrViewProps {
   workspaceId: string;
@@ -68,6 +70,8 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
   onRefresh,
   onGoToGed,
 }) => {
+  const [source, setSource] = useState<'files' | 'scanner' | 'device'>('files');
+  const [automaticOcr, setAutomaticOcr] = useState(true);
   const [items, setItems] = useState<BatchItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [publishingId, setPublishingId] = useState<string | null>(null);
@@ -96,14 +100,20 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
 
   const runOcrForItem = async (item: BatchItem) => {
     updateItem(item.localId, { status: 'processing', errorMsg: undefined });
+    let storagePath: string | undefined;
     try {
-      const user = auth.currentUser;
-      if (!user) throw new Error('Sessão expirada. Entre novamente.');
-      const token = await user.getIdToken();
+      if (!item.textContent) {
+        if (item.fileSize > 18 * 1024 * 1024) throw new Error('OCR aceita até 18 MB. Divida o documento ou catalogue manualmente no GED.');
+        storagePath = await uploadDocumentFile({ workspaceId, docId: item.localId, versionNumber: 1, file: item.file, fileName: item.fileName });
+      }
+      const authHeaders = await getAuthHeaders();
       const response = await fetch('/api/ocr/extract', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-Workspace-Id': workspaceId },
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(280000),
         body: JSON.stringify({
+          workspaceId,
+          storagePath,
           fileName: item.fileName,
           mimeType: item.mimeType,
           base64Data: item.base64Data,
@@ -148,6 +158,8 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
         status: 'error',
         errorMsg: err instanceof Error ? err.message : 'Falha ao executar OCR.',
       });
+    } finally {
+      if (storagePath) await deleteUnreferencedUpload(storagePath).catch((error) => console.error('Falha ao remover arquivo temporário de OCR:', error));
     }
   };
 
@@ -171,15 +183,9 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
       let base64Data: string | undefined;
 
       if (file.type.startsWith('text/') || file.name.endsWith('.txt') || file.name.endsWith('.csv')) {
-        textContent = await file.text();
+        textContent = await file.slice(0, 30000).text();
       } else {
-        const dataUrl = await new Promise<string>((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-          reader.readAsDataURL(file);
-        });
-        const commaIdx = dataUrl.indexOf(',');
-        base64Data = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : '';
+        // Binary OCR is sent directly to Storage, avoiding Vercel body limits.
       }
 
       const defaultDocTypeId = docTypes[0]?.id || '';
@@ -208,7 +214,8 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
     setItems((prev) => [...newBatch, ...prev]);
     setSelectedId(newBatch[0].localId);
     for (const item of newBatch) {
-      void runOcrForItem(item);
+      if (automaticOcr) await runOcrForItem(item);
+      else updateItem(item.localId, { status: 'ready' });
     }
   };
 
@@ -327,39 +334,53 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
 
   return (
     <div className="space-y-6">
+      <PageHeading title="Adicionar documento" description="Escolha de onde vem o arquivo. Depois confira os dados e salve na pasta desejada." />
+      <ol className="flex flex-wrap items-center gap-3 sm:gap-6 text-sm text-slate-500 pb-3"><li className="flex items-center gap-2"><span className="count-pill">1</span>Escolha o arquivo</li><li className="flex items-center gap-2"><span className="count-pill">2</span>Confira os dados</li><li className="flex items-center gap-2"><span className="count-pill">3</span>Salve nos documentos</li></ol>
+      <div role="tablist" aria-label="Origem do documento" className="grid sm:grid-cols-3 gap-3">
+        {[
+          { id: 'files', title: 'Arquivo do computador', description: 'PDF, imagem ou arquivo de texto.', icon: FileUp },
+          { id: 'scanner', title: 'Scanner conectado ao PC', description: 'Use o aplicativo Santa Capture.', icon: ScanLine },
+          { id: 'device', title: 'Multifuncional integrada', description: 'Para equipamentos com adaptador homologado.', icon: ScanLine },
+        ].map(item => <button type="button" role="tab" id={'source-' + item.id} aria-controls="capture-source" aria-selected={source === item.id} key={item.id} onClick={() => setSource(item.id as typeof source)} className={`surface p-5 text-left ${source === item.id ? 'border-blue-600 ring-1 ring-blue-600 bg-blue-50/30' : 'hover:border-slate-400'}`}><item.icon size={21} className="text-blue-700 mb-3" /><p className="font-semibold text-sm">{item.title}</p><p className="text-xs text-slate-500 mt-2 leading-relaxed">{item.description}</p></button>)}
+      </div>
+      <div role="tabpanel" id="capture-source" aria-labelledby={'source-' + source}>
+      {source === 'files' && <>
+
       {/* Top Upload Dropzone & Scanner Presets */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div className="space-y-1.5">
           <h2 className="text-base font-display font-bold text-slate-900 dark:text-white">
-            Captura Inteligente em Lote &amp; Motor OCR
+            Envie os arquivos que deseja guardar
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-400 max-w-2xl leading-relaxed">
             Digitalize para PDF ou imagem na impressora/scanner e envie os arquivos aqui.
             O arquivo original será armazenado centralmente; o OCR sugere texto, tipo e
-            campos de indexação para revisão.
+            dados do documento para você conferir.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 shrink-0">
           <label className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap">
             <FileUp className="w-4 h-4" />
-            Selecionar Arquivos (Lote)
+            Escolher arquivos
             <input
               type="file"
               multiple
               accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv"
               onChange={handleFilesSelected}
-              className="hidden"
+              aria-label="Escolher arquivos para adicionar"
+              className="sr-only"
             />
           </label>
 
         </div>
       </div>
 
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
-        <h3 className="text-sm font-semibold">Santa Capture — scanner local</h3>
+      <label className="flex gap-3 items-start text-sm text-slate-600 dark:text-slate-300 mt-4"><input type="checkbox" checked={automaticOcr} onChange={e => setAutomaticOcr(e.target.checked)} className="mt-1" /><span>Ler o texto e sugerir dados automaticamente (OCR)<span className="block text-xs text-slate-500 mt-1">Você pode desmarcar e preencher os dados manualmente.</span></span></label></>}
+      {source === 'scanner' && <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+        <h3 className="text-base font-semibold">Digitalizar pelo Santa Capture</h3><p className="text-sm text-slate-500 leading-relaxed">1. Gere e copie o código abaixo. 2. Cole no Santa Capture instalado no computador e digitalize. 3. Volte aqui e clique em “Receber PDF”.</p>
         <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={captureBusy} onClick={() => void pairDesktop()} className="rounded-lg px-3 py-2 bg-blue-700 text-white disabled:opacity-50">Gerar código de pareamento</button>
+          <button type="button" disabled={captureBusy} onClick={() => void pairDesktop()} className="rounded-lg px-3 py-2 bg-blue-700 text-white disabled:opacity-50">Gerar código para o aplicativo</button>
           {capturePair?.workspaceId === workspaceId && <>
             <button type="button" disabled={captureBusy} onClick={() => void navigator.clipboard.writeText(capturePair.code).then(() => setCaptureMessage('Código copiado.')).catch(() => setCaptureMessage('Copie o código manualmente.'))} className="rounded-lg px-3 py-2 border">Copiar código</button>
             <button type="button" disabled={captureBusy} onClick={() => void receiveDesktop()} className="rounded-lg px-3 py-2 border">Receber PDF</button>
@@ -367,20 +388,20 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
           </>}
         </div>
         <p role="status" className="text-xs text-slate-500">{captureMessage}</p>
-      </section>
+      </section>}
 
-      <EmbeddedDevices workspaceId={workspaceId} isAdmin={isAdmin} onPair={pairDesktop} busy={captureBusy} />
+      {source === 'device' && <EmbeddedDevices workspaceId={workspaceId} isAdmin={isAdmin} onPair={pairDesktop} busy={captureBusy} />}
+      </div>
 
       {/* Batch Queue & Review Workbench */}
       {items.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-12 text-center space-y-2">
           <ScanLine className="w-8 h-8 text-slate-400 mx-auto" />
           <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-            Fila de captura vazia
+            Os arquivos selecionados aparecerão aqui
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Selecione um ou mais arquivos acima ou simule um documento do scanner para
-            iniciar a extração OCR.
+            Escolha a origem acima para começar. Você poderá conferir tudo antes de salvar.
           </p>
         </div>
       ) : (
@@ -434,7 +455,7 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
                         {item.status === 'published' && (
                           <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            Publicado no GED
+                            Salvo nos documentos
                           </span>
                         )}
                         {item.status === 'error' && (
@@ -468,7 +489,7 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
               <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Conferência &amp; Indexação GED
+                    Confira os dados do documento
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">
                     SHA-256: {selectedItem.sha256.slice(0, 24)}...
@@ -485,8 +506,8 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
                     className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
                   >
                     {publishingId === selectedItem.localId
-                      ? 'Publicando...'
-                      : 'Publicar no Repositório GED'}
+                      ? 'Salvando...'
+                      : 'Salvar documento'}
                   </button>
                 )}
               </div>

@@ -1,11 +1,10 @@
-import { User } from 'firebase/auth';
+import { User } from '../auth';
 import {
   Timestamp,
   collection,
   doc,
   getDoc,
   getDocs,
-  getDocsFromServer,
   limit,
   query,
   serverTimestamp,
@@ -13,16 +12,15 @@ import {
   updateDoc,
   where,
   writeBatch,
-} from 'firebase/firestore';
-import { httpsCallable } from 'firebase/functions';
+} from '../data/store';
+import { httpsCallable } from '../data/store';
 import {
   auth,
-  BOOTSTRAPPED_ADMIN_EMAIL,
   OperationType,
   db,
   functions,
   handleFirestoreError,
-} from '../firebase';
+} from '../platform';
 import {
   AuditEntityType,
   AuditLog,
@@ -93,152 +91,23 @@ export async function logAudit(params: {
   }
 }
 
-export async function ensureUserAndWorkspaceBootstrap(user: User): Promise<{
-  profile: UserProfile;
-  workspace: Workspace;
-}> {
-  const uid = user.uid;
-  const displayName = clampStr(
-    user.displayName || user.email?.split('@')[0] || 'Usuário Santa Scan',
-    SCHEMA_LIMITS.MAX_NAME_LEN,
-    'Usuário Santa Scan'
-  );
-  const isBootstrappedAdmin = user.email === BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified;
-
-  // Ensure admin registry if bootstrapped admin
-  if (isBootstrappedAdmin) {
-    const adminPath = `admins/${uid}`;
-    try {
-      const adminSnap = await getDoc(doc(db, 'admins', uid));
-      if (!adminSnap.exists()) {
-        await setDoc(doc(db, 'admins', uid), {
-          email: clampStr(user.email, 254, BOOTSTRAPPED_ADMIN_EMAIL),
-          grantedBy: uid,
-          createdAt: serverTimestamp(),
-        });
-      }
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, adminPath);
-    }
+export async function ensureUserAndWorkspaceBootstrap(user: User): Promise<{ profile: UserProfile; workspace: Workspace }> {
+  const token = await user.getIdTokenResult();
+  const workspaceId = token.claims.workspaceId;
+  if (token.claims.santa_scan !== true || typeof workspaceId !== 'string') {
+    throw new Error('Entre usando CNPJ, usuário e senha da sua empresa.');
   }
-
-  let profile: UserProfile | null = null;
-  const userPath = `users/${uid}`;
-  try {
-    const userSnap = await getDoc(doc(db, 'users', uid));
-    if (userSnap.exists()) {
-      const d = userSnap.data();
-      profile = {
-        uid,
-        displayName: String(d.displayName || displayName),
-        role: (d.role as UserRole) || 'operador',
-        department: String(d.department || 'Corporativo'),
-        activeWorkspaceId: String(d.activeWorkspaceId || `ws_${uid.slice(0, 24)}`),
-        createdAt: d.createdAt,
-        updatedAt: d.updatedAt,
-      };
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, userPath);
+  const [profileSnap, workspaceSnap, memberSnap] = await Promise.all([
+    getDoc(doc(db, 'users', user.uid)),
+    getDoc(doc(db, 'workspaces', workspaceId)),
+    getDoc(doc(db, 'workspaces', workspaceId, 'members', user.uid)),
+  ]);
+  if (!profileSnap.exists() || !workspaceSnap.exists() || !memberSnap.exists() || memberSnap.data().status !== 'ativo') {
+    throw new Error('Usuário sem acesso ativo a esta empresa. Solicite liberação ao administrador.');
   }
-
-  const defaultWsId = profile?.activeWorkspaceId || `ws_${uid.slice(0, 24)}`.replace(/[^a-zA-Z0-9_\-]/g, '_');
-
-  if (!profile) {
-    const role: UserRole = isBootstrappedAdmin ? 'admin' : 'operador';
-    try {
-      await setDoc(doc(db, 'users', uid), {
-        displayName,
-        role,
-        department: 'Corporativo',
-        activeWorkspaceId: defaultWsId,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      profile = {
-        uid,
-        displayName,
-        role,
-        department: 'Corporativo',
-        activeWorkspaceId: defaultWsId,
-      };
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, userPath);
-    }
-  }
-
-  // Ensure isolated PII doc
-  const piiPath = `users/${uid}/private/info`;
-  try {
-    const piiSnap = await getDoc(doc(db, 'users', uid, 'private', 'info'));
-    if (!piiSnap.exists()) {
-      await setDoc(doc(db, 'users', uid, 'private', 'info'), {
-        email: clampStr(user.email, 254, 'usuario@santascan.local'),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, piiPath);
-  }
-
-  // Ensure workspace exists first, then member doc
-  const wsPath = `workspaces/${defaultWsId}`;
-  let workspace: Workspace | null = null;
-  try {
-    const wsSnap = await getDoc(doc(db, 'workspaces', defaultWsId));
-    if (wsSnap.exists()) {
-      const wd = wsSnap.data();
-      workspace = {
-        id: wsSnap.id,
-        name: String(wd.name || 'Santa Scan Corporativo'),
-        cnpj: String(wd.cnpj || ''),
-        plan: (wd.plan as Workspace['plan']) || 'Enterprise',
-        ownerId: String(wd.ownerId || uid),
-        createdAt: wd.createdAt,
-        updatedAt: wd.updatedAt,
-      };
-    } else {
-      await setDoc(doc(db, 'workspaces', defaultWsId), {
-        name: 'Santa Print · Matriz ECM',
-        cnpj: '12.345.678/0001-90',
-        plan: 'Enterprise',
-        ownerId: uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      workspace = {
-        id: defaultWsId,
-        name: 'Santa Print · Matriz ECM',
-        cnpj: '12.345.678/0001-90',
-        plan: 'Enterprise',
-        ownerId: uid,
-      };
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, wsPath);
-  }
-
-  const memberPath = `workspaces/${defaultWsId}/members/${uid}`;
-  try {
-    const memSnap = await getDoc(doc(db, 'workspaces', defaultWsId, 'members', uid));
-    if (!memSnap.exists()) {
-      await setDoc(doc(db, 'workspaces', defaultWsId, 'members', uid), {
-        workspaceId: defaultWsId,
-        userId: uid,
-        displayName,
-        role: 'admin',
-        department: 'Administração & TI',
-        status: 'ativo',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, memberPath);
-  }
-
-  return { profile: profile!, workspace: workspace! };
+  const profile = { ...profileSnap.data(), uid: user.uid, role: memberSnap.data().role, activeWorkspaceId: workspaceId } as UserProfile;
+  const workspace = { ...workspaceSnap.data(), id: workspaceId } as Workspace;
+  return { profile, workspace };
 }
 
 export async function fetchWorkspaceData(workspaceId: string) {
@@ -259,27 +128,16 @@ export async function fetchWorkspaceData(workspaceId: string) {
         where('workspaceId', '==', workspaceId),
         limit(maxItems)
       );
-      const snap = await getDocsFromServer(q);
+      const snap = await getDocs(q);
       return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T);
     } catch (error) {
       handleFirestoreError(error, OperationType.LIST, path);
     }
   };
 
-  const user = auth.currentUser;
-  if (!user) throw new Error('Sessão expirada.');
-  const libraryRequest = fetch(`/api/ged/${encodeURIComponent(workspaceId)}/library`, {
-    headers: { Authorization: `Bearer ${await user.getIdToken()}` }, cache: 'no-store',
-  }).then(async response => {
-    if (!response.ok) throw new Error('Não foi possível carregar o GED autorizado.');
-    return await response.json() as { folders: Folder[]; documents: DocumentRecord[] };
-  });
-  const relatedRequest = fetch(`/api/ged/${encodeURIComponent(workspaceId)}/related`, {
-    headers: { Authorization: `Bearer ${await user.getIdToken()}` }, cache: 'no-store',
-  }).then(async response => {
-    if (!response.ok) throw new Error('Não foi possível carregar os módulos autorizados.');
-    return await response.json() as { workflowInstances: WorkflowInstance[]; signatureRequests: SignatureRequest[]; auditLogs: AuditLog[]; notifications: WorkspaceNotification[] };
-  });
+  const currentUserId = auth.currentUser?.uid;
+  if (!currentUserId) throw new Error('Sessão expirada.');
+  const currentMembership = getDoc(doc(db, 'workspaces', workspaceId, 'members', currentUserId));
   const [
     members,
     folders,
@@ -291,18 +149,40 @@ export async function fetchWorkspaceData(workspaceId: string) {
     signatureRequests,
     auditLogs,
     notifications,
+    ownMembership,
   ] = await Promise.all([
     loadCol<WorkspaceMember>('members', 50),
-    libraryRequest.then(result => result.folders),
+    loadCol<Folder>('folders', 200),
     loadCol<RetentionPolicy>('retentionPolicies', 50),
     loadCol<DocumentType>('docTypes', 50),
-    libraryRequest.then(result => result.documents),
+    loadCol<DocumentRecord>('documents', 150),
     loadCol<WorkflowDefinition>('workflows', 50),
-    relatedRequest.then(result => result.workflowInstances),
-    relatedRequest.then(result => result.signatureRequests),
-    relatedRequest.then(result => result.auditLogs),
-    relatedRequest.then(result => result.notifications),
+    loadCol<WorkflowInstance>('workflowInstances', 100),
+    loadCol<SignatureRequest>('signatureRequests', 100),
+    loadCol<AuditLog>('auditLogs', 120),
+    (async (): Promise<WorkspaceNotification[]> => {
+      const userId = auth.currentUser?.uid;
+      if (!userId) return [];
+      const path = `workspaces/${workspaceId}/notifications`;
+      try {
+        const snap = await getDocs(query(
+          collection(db, path),
+          where('workspaceId', '==', workspaceId),
+          where('recipientId', '==', userId),
+          limit(100)
+        ));
+        return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as WorkspaceNotification);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.LIST, path);
+      }
+    })(),
+    currentMembership,
   ]);
+  if (!ownMembership.exists() || ownMembership.data()?.status !== 'ativo') throw new Error('Usuário sem acesso ativo a esta empresa.');
+  const ownRecord = { ...ownMembership.data(), id: ownMembership.id } as WorkspaceMember;
+  const ownIndex = members.findIndex(member => member.userId === currentUserId);
+  if (ownIndex === -1) members.push(ownRecord);
+  else members[ownIndex] = ownRecord;
 
   members.sort((a, b) => a.displayName.localeCompare(b.displayName));
   folders.sort((a, b) => a.name.localeCompare(b.name));
@@ -809,7 +689,7 @@ export async function fetchDocumentDetails(workspaceId: string, docId: string): 
   };
   try {
     const [verSnap, comSnap] = await Promise.all([
-      getDocsFromServer(
+      getDocs(
         query(
           collection(db, verPath),
           where('workspaceId', '==', workspaceId),
@@ -817,7 +697,7 @@ export async function fetchDocumentDetails(workspaceId: string, docId: string): 
           limit(30)
         )
       ),
-      getDocsFromServer(
+      getDocs(
         query(
           collection(db, comPath),
           where('workspaceId', '==', workspaceId),

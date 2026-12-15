@@ -1,7 +1,7 @@
-import { auth } from '../firebase';
+import { auth } from '../platform';
 import type { DocumentRecord } from '../types/santaScan';
 
-async function getAuthHeaders(): Promise<HeadersInit> {
+export async function getAuthHeaders(): Promise<HeadersInit> {
   const user = auth.currentUser;
   if (!user) throw new Error('É necessário entrar para acessar arquivos.');
   return { Authorization: `Bearer ${await user.getIdToken()}` };
@@ -21,17 +21,33 @@ export async function uploadDocumentFile(params: {
   workspaceId: string;
   docId: string;
   versionNumber: number;
-  folderId: string;
+  folderId?: string;
   file: Blob;
   fileName: string;
 }): Promise<string> {
+  if (params.file.size < 1 || params.file.size > 100 * 1024 * 1024) {
+    throw new Error('O arquivo deve ter entre 1 byte e 100 MB.');
+  }
   const headers = await getAuthHeaders();
+  const mimeType = params.file.type.split(';')[0] || 'application/octet-stream';
+  const url = `/api/uploads/${encodeURIComponent(params.workspaceId)}/${encodeURIComponent(params.docId)}/${params.versionNumber}`;
+  const authorization = await fetch(url, {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fileName: params.fileName, fileSize: params.file.size, mimeType, folderId: params.folderId }),
+    signal: AbortSignal.timeout(30000),
+  });
+  const policy = await parseResponse<{ url: string; fields: Record<string, string>; storagePath: string }>(authorization);
   const form = new FormData();
+  Object.entries(policy.fields).forEach(([key, value]) => form.append(key, value));
   form.append('file', params.file, params.fileName);
-  const url = `/api/files/${encodeURIComponent(params.workspaceId)}/${encodeURIComponent(params.docId)}/${params.versionNumber}`;
-  const response = await fetch(url, { method: 'POST', headers: { ...headers, 'X-Folder-Id': params.folderId }, body: form });
-  const result = await parseResponse<{ storagePath: string }>(response);
-  return result.storagePath;
+  try {
+    const response = await fetch(policy.url, { method: 'POST', body: form, signal: AbortSignal.timeout(300000) });
+    if (!response.ok) throw new Error('Falha ao enviar o arquivo. Verifique as permissões de acesso e a conexão com o servidor.');
+    return policy.storagePath;
+  } catch (error) {
+    await deleteUnreferencedUpload(policy.storagePath).catch(() => {});
+    throw error;
+  }
 }
 
 export async function getDocumentFileUrl(params: {
@@ -41,7 +57,7 @@ export async function getDocumentFileUrl(params: {
 }): Promise<string> {
   const headers = await getAuthHeaders();
   const url = `/api/files/${encodeURIComponent(params.workspaceId)}/${encodeURIComponent(params.docId)}/${params.versionNumber}`;
-  const response = await fetch(url, { headers });
+  const response = await fetch(url, { headers, cache: 'no-store' });
   const result = await parseResponse<{ url: string }>(response);
   return result.url;
 }
@@ -79,7 +95,7 @@ export async function searchWorkspaceDocuments(params: {
 
   const response = await fetch(
     `/api/search/${encodeURIComponent(params.workspaceId)}?${queryParams}`,
-    { headers }
+    { headers, cache: 'no-store' }
   );
   return parseResponse<{ found: number; documents: DocumentRecord[] }>(response);
 }

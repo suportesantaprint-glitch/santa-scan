@@ -1,0 +1,70 @@
+SANTA SCAN 1.0.0 - WINDOWS 10/11 64 BITS
+
+1. Execute SantaScan-1.0.0-Windows-x64-Setup.exe para o usuário atual.
+   Para todas as contas da máquina, use a edição Empresa-Setup.exe como administrador.
+2. Abra o atalho Santa Scan.
+3. Informe CNPJ da empresa, usuário do funcionário/setor e senha.
+   As contas são cadastradas pelo administrador da empresa. Não há senha padrão.
+
+REQUISITOS
+Windows 10/11 64 bits; .NET Framework 4.8 ou superior; internet.
+Microsoft Edge ou Google Chrome abre o sistema em janela própria.
+Sem esses navegadores, abre no navegador padrão.
+O .NET Framework pode ser obtido em https://dotnet.microsoft.com/download/dotnet-framework/net48
+
+SERVIDOR
+Endereço inicial: https://santa-scan.vercel.app/
+Menu Iniciar > Santa Scan > Configuração e diagnóstico permite alterar o endereço e testar a API.
+Os documentos ficam no armazenamento central, não na pasta de instalação.
+O instalador não configura o PostgreSQL nem ativa o túnel ou a publicação da API.
+
+DIGITALIZAÇÃO NO SCANNER
+Instale SantaCapture-0.1.0-Windows-x64-Setup.exe na estação que possui o scanner.
+Requer Microsoft WebView2, NAPS2 Console e driver WIA/TWAIN/eSCL do equipamento.
+NAPS2 e drivers são instalados separadamente, obtidos dos fornecedores oficiais.
+Configure SANTA_CAPTURE_ENGINE com o caminho do NAPS2 Console se necessário.
+No sistema: Adicionar documento > Scanner conectado ao PC > Gerar código.
+Cole o código no Santa Capture, digitalize e envie o último PDF.
+No navegador, clique em Receber PDF, confira os dados e clique em Salvar documento.
+O código vale 15 minutos e recebe um único PDF de até 3 MiB.
+Sem scanner, use Adicionar documento > Arquivo do computador.
+
+EMPRESA INICIAL
+Santa Print Comércio e Serviços Ltda - CNPJ 18.798.287/0001-02.
+O cadastro do administrador e sua senha são feitos no servidor com entrada protegida.
+Não há conta real ou senha de produção dentro dos instaladores.
+
+INSTALAÇÃO SILENCIOSA
+SantaScan-1.0.0-Windows-x64-Empresa-Setup.exe /S
+Executar como administrador por GPO, Intune, RMM ou ferramenta de distribuição.
+O instalador normal também aceita /S, somente para o usuário que o executa.
+Não execute a edição por usuário como SYSTEM; use a edição Empresa.
+Códigos: 0 = concluído; 10 = Windows incompatível; 11 = .NET 4.8 ausente.
+
+DIAGNÓSTICO SEM INTERFACE
+SantaScan.exe --diagnose C:\Temp\SantaScan-diagnostico.txt
+A pasta do relatório deve existir. Código 0 = configuração presente; 2 = pendência; 1 = falha.
+A confirmação final requer entrar com uma conta e testar captura, arquivo, busca e fluxo.
+
+DESINSTALAÇÃO
+Configurações do Windows > Aplicativos > Santa Scan > Desinstalar.
+Ou Desinstalar.exe /S na pasta instalada.
+
+ATUALIZAÇÕES
+As atualizações da aplicação web chegam pelo servidor. Atualizações deste inicializador
+Windows são distribuídas executando novamente o instalador.
+Os executáveis não têm assinatura Authenticode; a assinatura comercial exige certificado
+de assinatura de código da empresa. SHA256SUMS.txt permite conferir a integridade.
+
+ESTADO DA ENTREGA
+Verifique AUDITORIA-E-ENTREGA.md nesta pasta para o estado do servidor.
+O guia de uso está em docs/GUIA-DE-USO.md no pacote do projeto/servidor.
+Santa Sign é um registro demonstrativo de aceite e integridade, sem assinatura digital certificada.
+
+
+APP NO PAINEL KONICA BIZHUB
+Use SantaScan-Konica-bizhub-0.1.1.zip para implantar o app e o servidor.
+O acesso previsto e https://santa-scan.vercel.app/konica, apos a publicacao.
+Leia LEIA-ME-KONICA.md. Esta modalidade exige navegador e upload digitalizado
+habilitados na bizhub; nao e um instalador OEM universal.
+O logo/icone fornecido pelo proprietario foi aplicado aos aplicativos.

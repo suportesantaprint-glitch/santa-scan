@@ -1,0 +1,7 @@
+{
+  "cnpj": "18798287000102",
+  "companyName": "Santa Print Comércio e Serviços Ltda",
+  "adminUsername": "admin",
+  "adminDisplayName": "Administrador",
+  "note": "Identificação para o cadastro inicial no PostgreSQL. A senha é definida em entrada protegida no servidor; não há senha padrão ou conta de produção criada por este arquivo."
+}

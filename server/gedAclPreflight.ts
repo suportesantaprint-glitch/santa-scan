@@ -1,55 +1,69 @@
-import type { Firestore, QueryDocumentSnapshot } from 'firebase-admin/firestore';
+import type { Database } from './postgres/db.ts';
+import { fail } from './postgres/db.ts';
+import { SAFE_ID } from './policy.ts';
+import { storageVersion } from './documentVersionPath';
 
 const roles = ['admin', 'gestor', 'operador', 'auditor'];
-const validId = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
+const validId = (value: unknown): value is string => typeof value === 'string' && SAFE_ID.test(value);
+type InventoryRecord = { record_id: string; data: Record<string, unknown> };
 
 /** Bounded, read-only inventory. Only aggregate counts are returned. */
-export async function inspectGedAcl(db: Firestore, workspaceId: string) {
-  if (!validId(workspaceId)) throw new Error('Workspace inválido.');
-  const root = db.collection('workspaces').doc(workspaceId);
-  const workspace = await root.get();
-  if (!workspace.exists) throw new Error('Workspace não encontrado.');
-  const ownerId = workspace.get('ownerId');
-  const owner = validId(ownerId) ? await root.collection('members').doc(ownerId).get() : null;
-  const counts = {
-    folders: 0, documents: 0, invalidFolders: 0, invalidRoles: 0,
-    invalidHierarchy: 0, orphanDocuments: 0, legacyLocalDocuments: 0, invalidDocumentPaths: 0,
-    ownerWithoutActiveAdminMembership: owner?.exists && owner.get('status') === 'ativo' && owner.get('role') === 'admin' ? 0 : 1,
-    folderLimitExceeded: false, documentScanIncomplete: false,
-  };
-  const snapshot = await root.collection('folders').limit(201).get();
-  counts.folders = snapshot.size;
-  counts.folderLimitExceeded = snapshot.size > 200;
-  const folders = new Map(snapshot.docs.map(d => [d.id, d]));
-  for (const folder of snapshot.docs) {
-    if (!validId(folder.id) || folder.get('workspaceId') !== workspaceId) counts.invalidFolders++;
-    const acl = folder.get('accessRoles');
-    if (!Array.isArray(acl) || !acl.length || acl.length > 4 || new Set(acl).size !== acl.length || acl.some(role => !roles.includes(role))) counts.invalidRoles++;
-    const parentId = folder.get('parentId') === undefined ? '' : folder.get('parentId');
-    if (parentId !== '') {
-      const parent = validId(parentId) ? folders.get(parentId) : undefined;
-      if (!parent || parent.id === folder.id || parent.get('workspaceId') !== workspaceId || (parent.get('parentId') !== undefined && parent.get('parentId') !== '')) counts.invalidHierarchy++;
+export async function inspectGedAcl(db: Database, workspaceId: string) {
+  if (!validId(workspaceId)) fail(400, 'Workspace inválido.');
+  return db.transaction(async client => {
+    // One read-only snapshot avoids inconsistent counts while concurrent writes proceed.
+    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const { rows: companies } = await client.query(
+      'SELECT owner_id FROM santa_companies WHERE id=$1', [workspaceId],
+    );
+    const company = companies[0];
+    if (!company) fail(404, 'Workspace não encontrado.');
+    const { rows: owners } = await client.query(
+      'SELECT id FROM santa_users WHERE company_id=$1 AND id=$2 AND active=true AND role=$3',
+      [workspaceId, company.owner_id, 'admin'],
+    );
+    const counts = {
+      folders: 0, documents: 0, invalidFolders: 0, invalidRoles: 0,
+      invalidHierarchy: 0, orphanDocuments: 0, legacyLocalDocuments: 0, invalidDocumentPaths: 0,
+      ownerWithoutActiveAdminMembership: owners.length ? 0 : 1,
+      folderLimitExceeded: false, documentScanIncomplete: false,
+    };
+    const { rows } = await client.query(
+      'SELECT record_id,data FROM santa_records WHERE workspace_id=$1 AND collection_path=$2 ORDER BY record_id LIMIT 201',
+      [workspaceId, `workspaces/${workspaceId}/folders`],
+    );
+    const folderRows: InventoryRecord[] = rows;
+    counts.folders = folderRows.length;
+    counts.folderLimitExceeded = folderRows.length > 200;
+    const folders = new Map(folderRows.map(folder => [folder.record_id, folder.data]));
+    for (const { record_id: id, data } of folderRows) {
+      if (!validId(id) || data.workspaceId !== workspaceId) counts.invalidFolders++;
+      const acl = data.accessRoles;
+      if (!Array.isArray(acl) || !acl.length || acl.length > 4 || new Set(acl).size !== acl.length ||
+          acl.some(role => typeof role !== 'string' || !roles.includes(role)) || !acl.includes('admin')) counts.invalidRoles++;
+      const parentId = data.parentId === undefined ? '' : data.parentId;
+      if (parentId !== '') {
+        const parent = validId(parentId) ? folders.get(parentId) : undefined;
+        if (!parent || parentId === id || parent.workspaceId !== workspaceId ||
+            (parent.parentId !== undefined && parent.parentId !== '')) counts.invalidHierarchy++;
+      }
     }
-  }
-  let cursor: QueryDocumentSnapshot | undefined;
-  for (let batch = 0; batch < 20; batch++) {
-    let query = root.collection('documents').orderBy('__name__').limit(250);
-    if (cursor) query = query.startAfter(cursor);
-    const page = await query.get();
-    for (const doc of page.docs) {
+    const { rows: documentRows } = await client.query(
+      'SELECT record_id,data FROM santa_records WHERE workspace_id=$1 AND collection_path=$2 ORDER BY record_id LIMIT 5001',
+      [workspaceId, `workspaces/${workspaceId}/documents`],
+    );
+    counts.documentScanIncomplete = documentRows.length > 5000;
+    const documents: InventoryRecord[] = documentRows.slice(0, 5000);
+    for (const { record_id: id, data } of documents) {
       counts.documents++;
-      const folder = folders.get(doc.get('folderId'));
-      if (!folder || folder.get('workspaceId') !== workspaceId || doc.get('workspaceId') !== workspaceId) counts.orphanDocuments++;
-      const storagePath = doc.get('storagePath');
-      if (!storagePath) counts.legacyLocalDocuments++;
-      else if (typeof storagePath !== 'string' || !storagePath.startsWith(`workspaces/${workspaceId}/documents/${doc.id}/versions/`)) counts.invalidDocumentPaths++;
+      const folder = validId(data.folderId) ? folders.get(data.folderId) : undefined;
+      if (!folder || folder.workspaceId !== workspaceId || data.workspaceId !== workspaceId) counts.orphanDocuments++;
+      if (!data.storagePath) counts.legacyLocalDocuments++;
+      else if (typeof data.version !== 'number' || storageVersion(workspaceId, id, data.version, data.storagePath) === null) counts.invalidDocumentPaths++;
     }
-    if (page.size < 250) break;
-    cursor = page.docs[page.docs.length - 1];
-    if (batch === 19) counts.documentScanIncomplete = true;
-  }
-  const compatible = !(counts.invalidFolders || counts.invalidRoles || counts.invalidHierarchy ||
-    counts.orphanDocuments || counts.legacyLocalDocuments || counts.invalidDocumentPaths ||
-    counts.ownerWithoutActiveAdminMembership || counts.folderLimitExceeded || counts.documentScanIncomplete);
-  return { ...counts, compatible };
+    const compatible = !(counts.invalidFolders || counts.invalidRoles || counts.invalidHierarchy ||
+      counts.orphanDocuments || counts.legacyLocalDocuments || counts.invalidDocumentPaths ||
+      counts.ownerWithoutActiveAdminMembership || counts.folderLimitExceeded || counts.documentScanIncomplete);
+    return { ...counts, compatible };
+  });
 }

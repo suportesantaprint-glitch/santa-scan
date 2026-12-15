@@ -28,6 +28,14 @@
   },
   "exclude": [
     "dist",
-    "preview/neon"
+    "build",
+    "release",
+    "node_modules",
+    "functions/lib",
+    "preview",
+    "capture",
+    "embedded",
+    ".tools",
+    "functions"
   ]
 }

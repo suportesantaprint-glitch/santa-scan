@@ -21,7 +21,7 @@ cargo run --manifest-path capture/Cargo.toml -- scan twain "Nome do scanner" dup
 
 No Linux, substitua o driver por `sane` se aplicável. Use `glass` para mesa ou `feeder` para ADF simples. O papel é A4 nesta versão. O utilitário não sobrescreve intencionalmente arquivos existentes e verifica se a saída tem cabeçalho PDF. O nome do equipamento deve ser inequívoco.
 
-Importe o PDF gerado pela tela Captura OCR do Santa Scan. Nenhum documento ou token é enviado pelo utilitário.
+O CLI gera o PDF localmente. Importe-o por Adicionar documento no Santa Scan. A interface desktop também permite envio pareado explícito por código temporário.
 
 ## Limitações e homologação
 
@@ -37,7 +37,9 @@ Execute `cargo run --manifest-path capture/desktop/src-tauri/Cargo.toml`. No Lin
 
 ## Envio pareado ao GED
 
-Na tela Captura OCR do Santa Scan (HTTPS), gere um código válido por 15 minutos. Digitalize no aplicativo, cole o código, confira e confirme que o endereço de destino pertence à sua empresa e clique em Enviar último PDF. No navegador, clique em Receber PDF e revise OCR, pasta e tipo antes de publicar. Limite inicial: 3 MiB por PDF no envio pareado. O limite mantém margem para a codificação base64 do OCR diante do limite padrão de 4,5 MB da Vercel. Para lotes maiores, será necessário implementar transferência direta ao Storage e OCR por referência, em vez de aumentar apenas o limite Express. O PDF local continua salvo. O código é de uso único para upload e não contém credenciais Firebase. Faça deploy também da função cleanupCaptureInbox para eliminar arquivos temporários expirados. A publicação não é automática.
+Na tela **Adicionar documento → Scanner conectado ao PC**, gere um código válido por 15 minutos. Digitalize no aplicativo, cole o código, confira o endereço de destino e clique em Enviar último PDF. No navegador, clique em Receber PDF e confira pasta, tipo e dados antes de salvar. Limite: 3 MiB por PDF no envio pareado, para respeitar o corpo padrão da função Vercel. O PDF local continua salvo. O código é de uso único e não contém senha de usuário ou credencial do banco.
+
+A API ativa usa PostgreSQL para sessões e revogação; o agendador local remove sessões expiradas. Upload comum e OCR por referência podem usar arquivos maiores, pelos limites documentados em `docs/PUBLICACAO.md`. A publicação não é automática.
 
 ## Instalador Windows
 
@@ -47,4 +49,4 @@ Para gerar localmente no Windows: a partir de `capture/desktop`, execute `npx --
 
 ## Testes integrados
 
-O job `capture-integration` utiliza os emuladores de Auth, Firestore e Storage com o projeto fictício `demo-santa-capture`. Os testes verificam autenticação, isolamento do operador, validade do código, tentativas concorrentes, expiração e suspensão do membro. Não substituem a homologação em ambiente real, e nenhum dado de produção é usado.
+Os testes ativos de captura fazem parte de `npm test`, usando PostgreSQL PGlite com dados fictícios. Verificam autenticação, isolamento, concorrência, uso único, expiração e revogação de multifuncional. Eles não substituem a homologação com servidor, túnel e scanner reais.

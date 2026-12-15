@@ -1,3 +1,4 @@
+import { PageHeading } from './WorkspaceUi';
 import React, { useState } from 'react';
 import {
   CheckCircle2,
@@ -143,6 +144,7 @@ export const SignatureView: React.FC<SignatureViewProps> = ({
 
   return (
     <div className="space-y-6">
+      <PageHeading title="Assinaturas e aceites" description="Acompanhe solicitações e registre os aceites dos participantes." />
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg w-fit">
           {[
@@ -189,7 +191,7 @@ export const SignatureView: React.FC<SignatureViewProps> = ({
           className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
-          Novo Envelope de Assinatura
+          Nova solicitação
         </button>
       </div>
 
@@ -197,7 +199,7 @@ export const SignatureView: React.FC<SignatureViewProps> = ({
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center space-y-2">
           <PenTool className="w-8 h-8 text-slate-400 mx-auto" />
           <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-            Nenhum envelope de assinatura nesta visão
+            Nenhuma solicitação nesta lista
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Crie um registro demonstrativo de participantes e eventos para documentos do GED.

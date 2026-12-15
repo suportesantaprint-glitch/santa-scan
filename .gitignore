@@ -8,3 +8,15 @@ coverage/
 !.env.example
 functions/lib/
 functions/node_modules/
+.tools/
+release/
+desktop/bin/
+.vercel/
+*-credentials.json
+/data/
+*.dump
+*.backup
+deploy/cloudflare/*.local.*
+
+capture/desktop/src-tauri/gen/
+deploy/cloudflare/cloudflare.config.ts

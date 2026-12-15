@@ -1,20 +1,19 @@
 import 'dotenv/config';
-import { applicationDefault, initializeApp, deleteApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { postgresDatabase } from '../server/postgres/db';
 import { inspectGedAcl } from '../server/gedAclPreflight';
+import { SAFE_ID } from '../server/policy';
 
-const validId = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
-const [project, database, workspaceId] = process.argv.slice(2);
-if (!validId(project) || !validId(database) || !validId(workspaceId) || process.argv.length !== 5) {
-  console.error('Uso: npx tsx scripts/ged-acl-preflight.ts PROJECT_ID DATABASE_ID WORKSPACE_ID');
+const [workspaceId] = process.argv.slice(2);
+if (!workspaceId || !SAFE_ID.test(workspaceId) || process.argv.length !== 3) {
+  console.error('Uso: npm run ged:preflight -- WORKSPACE_ID');
   process.exit(2);
 }
-const app = initializeApp({ projectId: project, credential: applicationDefault() });
+const db = postgresDatabase();
 try {
-  const report = await inspectGedAcl(getFirestore(app, database), workspaceId);
+  const report = await inspectGedAcl(db, workspaceId);
   console.log(JSON.stringify(report, null, 2));
   if (!report.compatible) process.exitCode = 1;
 } catch {
   console.error('Pré-verificação indisponível. Nenhuma alteração foi realizada.');
   process.exitCode = 2;
-} finally { await deleteApp(app); }
+} finally { await db.close(); }

@@ -36,8 +36,14 @@ export function EmbeddedDevices({ workspaceId, isAdmin, onPair, busy }: Props) {
   }
   const disabled = busy || loading;
   return <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
-    <h3 className="text-sm font-semibold">Santa Embedded — multifuncionais</h3>
-    <p className="text-xs text-slate-500">Cadastro e pareamento de equipamentos. O aplicativo de painel depende de homologação por fabricante.</p>
+    <h3 className="text-sm font-semibold">Aplicativos para multifuncionais</h3>
+    <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-5 dark:border-blue-900 dark:bg-blue-950/20 space-y-3">
+      <h4 className="font-semibold">Konica Minolta bizhub</h4>
+      <p className="text-sm text-slate-500">Abra o Santa Scan no navegador do painel: entre com CNPJ, usuário e senha, escolha a pasta e digitalize. Requer navegador e envio digitalizado habilitados na máquina.</p>
+      <a href="/konica" target="_blank" rel="noopener noreferrer" className="btn-primary">Abrir app para bizhub</a>
+    </div>
+    <details className="rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-3"><summary className="text-sm font-medium cursor-pointer">Equipamentos com adaptador dedicado</summary>
+    <p className="text-xs text-slate-500 mt-3">Cadastro e pareamento para integrações que usam adaptador homologado do fabricante.</p>
     <button type="button" disabled={disabled} onClick={() => void run(refresh)} className="border rounded-lg px-3 py-2 text-xs">Atualizar equipamentos</button>
     {isAdmin && <form className="flex flex-wrap gap-2 items-end" onSubmit={event => {
       event.preventDefault();
@@ -70,5 +76,6 @@ export function EmbeddedDevices({ workspaceId, isAdmin, onPair, busy }: Props) {
       }}>Revogar</button>}
     </div>)}
     <p role="status" className="text-xs text-slate-500">{message}</p>
+    </details>
   </section>;
 }
