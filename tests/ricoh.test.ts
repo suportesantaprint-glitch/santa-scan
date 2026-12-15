@@ -148,6 +148,32 @@ test('Ricoh aceita o mesmo usuário com CNPJ digitado, pontuado ou parcialmente 
   }
 });
 
+test('Ricoh volta do PDF, retoma a conexão e exige acesso após sair ou trocar de usuário', async () => {
+  const panel = new RicohPanel();
+  await panel.login();
+  const file = await panel.prepare({ source: 'file' });
+  const back = extract(file.html, /href="([^"]+)">Voltar ao destino/);
+  assert.equal(back, '/api/ricoh/home?voltar=1');
+  const destination = await panel.request(back);
+  assert.equal(destination.status, 200);
+  assert.match(destination.html, /name="source"/);
+  assert.equal(csrf(destination.html), csrf(file.html));
+  const resume = await panel.request('/api/ricoh');
+  assert.match(resume.html, /id="ricoh-resume" hidden/);
+  assert.doesNotMatch(resume.html, /Operador|Teste Ricoh|name="csrf"|uploads|18798287/);
+  assert.equal(resume.headers.has('set-cookie'), false);
+  const next = await panel.request(extract(resume.html, /href="([^"]+)">Retomar digitalização/));
+  assert.equal(next.status, 200);
+  assert.equal(csrf(next.html), csrf(destination.html));
+  const logout = await panel.request('/api/ricoh/logout', new URLSearchParams({ csrf: csrf(next.html) }));
+  assert.equal(logout.status, 303);
+  assert.equal((await panel.request(back)).status, 401);
+  await panel.login();
+  const fresh = await panel.request('/api/ricoh?novo=1');
+  assert.match(fresh.html, /name="password"/);
+  assert.equal((await panel.request(back)).status, 401);
+});
+
 test('Ricoh MP 501 abre pelo atalho, oferece ajuda e aceita PDF sem transferir o ticket para a Konica', async () => {
   const panel = new RicohPanel();
   const alias = await panel.request('/ricoh');
@@ -395,6 +421,8 @@ fs.writeFileSync(args[args.indexOf('-o') + 1], ${JSON.stringify(pdf.toString())}
   const previous = { ...process.env };
   t.after(() => { process.env = previous; });
   Object.assign(process.env, { SANTA_CAPTURE_ENGINE: engine, SANTA_SCAN_RICOH_DEVICE: 'Ricoh teste', SANTA_SCAN_RICOH_CNPJ: cnpj });
+  const options = await panel.request('/api/ricoh/home');
+  assert.match(options.html, /value="twain">Digitalizar na Ricoh/);
   const upload = await panel.prepare(fields);
   assert.equal(upload.status, 200);
   assert.ok(upload.html.includes('name="paper"') && upload.html.includes('value="duplex"'));

@@ -50,3 +50,28 @@ test('Worker entrega os arquivos da Ricoh sem o túnel, mantendo autenticação,
   assert.equal((await get('/login', 'POST')).status, 202);
   assert.equal(calls, 2);
 });
+
+test('Worker protege a retomada na Ricoh e mantém o login inicial do APK e do navegador', async () => {
+  const bundle = await build({
+    entryPoints: ['deploy/cloudflare/worker.mjs'], write: false, bundle: true,
+    platform: 'browser', format: 'esm', target: 'es2022',
+  });
+  const uri = 'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64');
+  const worker: typeof gateway = (await import(uri)).default;
+  const cookie = 'santa_ricoh=' + 'q'.repeat(43);
+  const env = { GATEWAY_TOKEN: 'local', PRIVATE_API: { fetch: async () => new Response('api', { status: 202 }) } };
+  const get = (suffix: string, accept = 'text/html', jar = cookie) =>
+    worker.fetch(new Request(base + suffix, { headers: { cookie: jar, accept } }), env);
+  const screen = await get('');
+  assert.equal(screen.status, 200);
+  assert.match(screen.headers.get('cache-control') ?? '', /no-store/);
+  assert.equal(screen.headers.has('set-cookie'), false);
+  const body = await screen.text();
+  assert.match(body, /id="ricoh-resume" hidden/);
+  assert.ok(!body.includes('q'.repeat(43)));
+  assert.equal((await get('/home?voltar=1')).status, 202);
+  assert.equal((await get('?novo=1')).status, 202);
+  assert.equal((await get('', 'application/vnd.santascan.ricoh+json')).status, 202);
+  assert.equal((await get('', 'text/html', '')).status, 202);
+  assert.equal((await get('', 'text/html', 'other_' + cookie)).status, 202);
+});

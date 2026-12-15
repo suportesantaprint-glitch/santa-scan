@@ -9,6 +9,7 @@ import { fileRoot } from '../postgres/files.ts';
 import { commitRecords, getRecord, queryRecords } from '../postgres/records.ts';
 import { panelCsp, panelCss, panelScript, loginPage, destinationPage, uploadPage, receiptPage, errorPage, helpPage } from './ui.ts';
 
+import { reconnectPage, shouldOfferResume } from './reconnect.ts';
 import { recipients, resolveRecipient, deliverScan } from './delivery.ts';
 import { scannerAvailable, scanRicoh } from './scanner.ts';
 import { ricohInboxAvailable, stageRicohScan, checkRicohPdf, type PanelFile } from './ricoh.ts';
@@ -119,6 +120,9 @@ export function installPanel(app: express.Express, db: Database, uploadOrigin: (
     return html(res, loginPage(base(req), csrf, message, { cnpj: field(req.body, 'cnpj', 18), username: field(req.body, 'username', 80) }), status);
   };
   router.get('/', route(async (req, res) => {
+    if (ricoh && shouldOfferResume(req.get('cookie') || '', req.get('accept') || '', req.query.novo === '1')) {
+      return html(res, reconnectPage);
+    }
     const current = cookie(req, COOKIE);
     if (capability.test(current)) await db.query('DELETE FROM santa_sessions WHERE token_hash=$1 AND EXISTS(SELECT 1 FROM santa_panel_sessions WHERE token_hash=$1)', [tokenHash(current)]);
     setCookie(req, res, COOKIE, '', 0); showLogin(req, res);
