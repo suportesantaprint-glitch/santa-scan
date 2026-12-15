@@ -1,5 +1,5 @@
 import { bindings, defineConfig } from 'cf/config';
-import * as entrypoint from './gateway.ts' with { type: 'cf-worker' };
+import * as entrypoint from '../../build/gateway.js' with { type: 'cf-worker' };
 
 // Copy to cloudflare.config.ts after creating the tunnel and HTTP VPC service.
 // GATEWAY_TOKEN is a Worker secret, never a literal in this file.

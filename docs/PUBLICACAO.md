@@ -48,7 +48,7 @@ O banco guarda metadados e contas. Os arquivos ficam na pasta privada, e devem e
 
 ## 2. Cloudflare Tunnel e Workers VPC HTTP
 
-Este passo **ainda não foi executado na conta do cliente**. O conector Cloudflare continuou retornando ferramenta indisponível depois da reconexão. O exemplo está em `deploy/cloudflare/cloudflare.config.ts.example`; não contém tokens ou IDs reais.
+O exemplo está em `deploy/cloudflare/cloudflare.config.ts.example`; não contém tokens ou IDs reais.
 
 Com o CLI oficial `cf` autenticado na conta correta, crie um túnel gerenciado remotamente:
 
@@ -64,7 +64,7 @@ Crie o serviço VPC HTTP ligado ao túnel:
 cf workers-vpc services create --name santa-scan-http --type http --host-hostname localhost --host-resolver-network-tunnel-id ID_DO_TUNEL --http-port 3000
 ```
 
-Copie o arquivo de exemplo para `cloudflare.config.ts` e substitua `REPLACE_WITH_VPC_SERVICE_ID` pelo ID real. Cadastre o segredo Worker `GATEWAY_TOKEN` pelo mecanismo protegido do painel/CLI e publique o gateway com o CLI `cf`. O Worker deve ter o binding `PRIVATE_API` para o serviço VPC HTTP. Guarde a URL fixa atribuída ao Worker em `PUBLIC_API_URL` no servidor.
+Na raiz do projeto, execute `npm run build` antes de publicar. O arquivo `build/gateway.js` inclui o CSS e o JavaScript da Ricoh usados pelo servidor. No ZIP de servidor, esse arquivo já está compilado. Copie o exemplo para `deploy/cloudflare/cloudflare.config.ts` e substitua `REPLACE_WITH_VPC_SERVICE_ID` pelo ID real. Cadastre o segredo Worker `GATEWAY_TOKEN` pelo mecanismo protegido do painel/CLI e publique o gateway com o CLI `cf`. O Worker deve ter o binding `PRIVATE_API` para o serviço VPC HTTP. Guarde a URL fixa atribuída ao Worker em `PUBLIC_API_URL` no servidor.
 
 O Worker aceita APIs gerais apenas com o segredo do proxy. Upload/download públicos exigem autorizações curtas, verificadas pela API; não liberam listagem de arquivos. As páginas e formulários específicos do painel Konica também são públicos, com login, cookie HttpOnly e CSRF próprios verificados na API. O código ignora destinos arbitrários e envia somente ao serviço local configurado.
 
@@ -87,7 +87,7 @@ Não use prefixo `VITE_` em segredos. Não copie `DATABASE_URL` ou a senha Postg
 
 ### Painel Konica bizhub
 
-No servidor Windows, configure `SANTA_SCAN_PANEL_ORIGIN` com a mesma origem HTTPS de `PUBLIC_API_URL`. O atalho `https://santa-scan.vercel.app/konica` encaminha o navegador ao painel no gateway; interface e envio permanecem no mesmo domínio. O Worker libera somente as rotas HTML/recursos/formulários do painel e as autorizações de envio, preservando o bloqueio das APIs gerais. Não abra `/home` como página inicial: use a entrada para sempre exigir login. Consulte `embedded/konica/README.md` e sua lista de homologação.
+No servidor Windows, configure `SANTA_SCAN_PANEL_ORIGIN` com a mesma origem HTTPS de `PUBLIC_API_URL`. Os atalhos `https://santa-scan.vercel.app/konica` e `https://santa-scan.vercel.app/ricoh` devem encaminhar o navegador ao gateway. Confira se o formulário, os estilos e a sessão ficam no mesmo domínio. Publique primeiro o servidor, depois o gateway e por fim os atalhos da Vercel. O Worker libera somente as rotas HTML/recursos/formulários do painel e as autorizações de envio, preservando o bloqueio das APIs gerais. Não abra `/home` como página inicial: use a entrada para sempre exigir login. Consulte `embedded/konica/README.md` e sua lista de homologação.
 
 ## 4. Homologação antes da distribuição
 

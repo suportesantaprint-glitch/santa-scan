@@ -85,7 +85,7 @@ Se esta é a primeira instalação
 
 Siga docs/PUBLICACAO.md. Mantenha a API em 127.0.0.1:3000. Use o túnel
 nomeado e o serviço PRIVATE_API para publicar o Worker atualizado de
-deploy/cloudflare/gateway.ts. Mantenha PostgreSQL e SMB na rede privada.
+build/gateway.js (gerado por npm run build). Mantenha PostgreSQL e SMB na rede privada.
 
 No .env do Windows, use as origens HTTPS sem caminhos nem barra final.
 No exemplo, substitua o domínio pelo endereço fixo do Worker da implantação.
