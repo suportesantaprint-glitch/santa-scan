@@ -11,7 +11,7 @@ import { type Database, migrate } from '../server/postgres/db.ts';
 import { provision, tokenHash, type Actor } from '../server/postgres/accounts.ts';
 import { commitRecords } from '../server/postgres/records.ts';
 import { createPostgresApp } from '../server/postgres/app.ts';
-import { PANEL_MAX_FILE_SIZE } from '../server/konica/app.ts';
+import { PANEL_MAX_FILE_SIZE } from '../server/panel/app.ts';
 
 let db: Database, engine: PGlite, server: Server, origin: string, temp: string, admin: Actor, operator: Actor;
 const password = 'Senha de teste Konica 123!';
@@ -68,7 +68,7 @@ test('Konica: entrada pede CNPJ, usuário e senha, com logo fornecido e sem arma
   assert.match(page.response.headers.get('set-cookie')!, /HttpOnly; SameSite=Lax/); assert.match(page.response.headers.get('cache-control')!, /no-store/);
   assert.match(page.response.headers.get('content-security-policy')!, /frame-ancestors 'none'/); assert.doesNotMatch(page.html, /localStorage|sessionStorage|https:\/\/fonts/);
   const css = await new Panel().request('/api/konica/assets/panel.css'); assert.match(css.response.headers.get('content-type')!, /text\/css/); assert.match(css.html, /\.login-card/);
-  const source = await readFile('public/santa-scan-logo.png'); const panel = await readFile('server/konica/panel-logo.png'); assert.deepEqual(source, panel);
+  const source = await readFile('public/santa-scan-logo.png'); const panel = await readFile('server/panel/panel-logo.png'); assert.deepEqual(source, panel);
 });
 test('Konica: login rejeita CSRF ausente ou alterado antes de criar sessão', async () => {
   const panel = new Panel(); await panel.request('/api/konica');

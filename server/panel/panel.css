@@ -6,3 +6,43 @@
 
 .field input,.field select{font-weight:normal}
 @media(max-height:520px) and (min-width:721px){.intro{width:34%;padding-right:22px}.login-card{width:62%;padding:16px}.login-card h2{font-size:20px;line-height:24px;margin-bottom:7px}.login-card .subtitle{font-size:12px;line-height:18px;margin-bottom:12px}.login-card .company-input{float:left;width:48%}.login-card .username-input{float:right;width:48%}.login-card .password-input{clear:both}.login-card .field{margin-bottom:8px;font-size:13px}.login-card .secure-note{font-size:11px;line-height:15px;margin:10px 0 0}.login-card .subtle{font-size:11px;line-height:14px;margin:6px 0 0}.intro .steps{margin-top:10px}.intro .steps li{font-size:13px}.intro h1{font-size:27px}.intro p{font-size:13px}.main{padding-top:16px;padding-bottom:12px}}
+.ricoh .info{overflow-wrap:anywhere;word-wrap:break-word}
+.ricoh .form-card{max-width:850px}
+.ricoh .pickup{margin:18px 0;overflow:hidden}
+.ricoh .scan-ticket{float:left;width:35%;padding:24px 8px;border:1px solid #a4cee5;border-radius:12px;background:#f3faff;text-align:center;color:#275875;font-size:14px}
+.ricoh #scan-code{display:block;font-size:28px;letter-spacing:2px;color:#075880;margin:8px 0;font-variant-numeric:tabular-nums}
+.ricoh .pickup ol{margin:0 0 0 36%;padding-left:34px;font-size:15px;line-height:1.45}
+.ricoh .pickup li{margin:0 0 7px;padding-left:4px}
+.ricoh .exit{min-height:42px;min-width:66px}
+.ricoh .header-right form{float:right}
+.ricoh .header-right .userline{display:inline-block;vertical-align:middle;margin-right:8px}
+.ricoh .header-right .muted{display:inline-block;max-width:190px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;vertical-align:middle}
+@media(max-height:650px) and (min-width:721px){
+.ricoh .main{padding-top:14px}.ricoh .stepbar{margin-bottom:9px}.ricoh .form-card{padding:18px 25px}
+.ricoh .form-card .workspace{padding-bottom:8px;margin-bottom:10px}.ricoh .workspace p{margin:0}
+.ricoh .form-card .row,.ricoh .form-card .info,.ricoh .form-card .subtle{margin:12px 0 0}
+.ricoh .form-card .subtitle{margin:0}.ricoh .form-card .info{padding:9px 14px;margin-bottom:12px}
+.ricoh .form-card .subtle{margin-top:6px}.ricoh .form-card .field{margin-bottom:10px}
+.ricoh .form-card .button{margin-bottom:0}.ricoh .form-card h1{font-size:24px}
+}
+@media(max-width:920px){.ricoh .header-right .muted{display:none}.ricoh .header-right .userline{max-width:180px}}
+@media(max-width:720px){.ricoh .scan-ticket{float:none;width:100%;padding:12px}.ricoh .pickup ol{margin:15px 0 0;padding-left:24px}.ricoh .header-right .userline{display:none}.ricoh .product{max-width:138px}}
+@media(max-width:420px){.ricoh .header{padding:0 8px}.ricoh .brand{width:72px}.ricoh .product{max-width:128px}.ricoh .product strong{font-size:12px}.ricoh .stepbar li{font-size:11px;margin-right:8px}.ricoh .card{padding:15px}}
+.ricoh .form-card .choices{margin-top:0}
+.ricoh .choices select{padding-right:3px}
+.ricoh .form-card .hint{display:inline;margin-left:3px}
+.ricoh .workspace strong,.ricoh .workspace p{word-wrap:break-word}
+@media(max-height:650px) and (min-width:721px){
+.ricoh .form-card .workspace strong{display:inline;font-size:15px;margin-right:8px}
+.ricoh .form-card .workspace p{display:inline;font-size:12px}
+.ricoh .receipt{padding:14px}.ricoh .receipt .check{width:37px;height:37px;line-height:37px;font-size:21px;float:left;margin:0}
+.ricoh .receipt-details{margin:8px 0;padding:6px 16px}.ricoh .receipt .info{margin:10px 0;padding:8px}
+}
+@media(max-height:520px) and (min-width:721px){
+.ricoh .stepbar,.ricoh .form-card .workspace,.ricoh .form-card .subtle{display:none}
+.ricoh .main{padding-top:9px}.ricoh .form-card{padding:10px 16px}
+.ricoh .form-card h1{font-size:21px;margin-bottom:4px}.ricoh .form-card .row{margin-top:6px}
+.ricoh .form-card .field{margin-bottom:6px}.ricoh .form-card .subtitle{font-size:13px}
+.ricoh .form-card .choices{margin-top:0}.ricoh .form-card .field select,.ricoh .form-card .field input{padding:7px}
+.ricoh .pickup{margin:9px 0}.ricoh .pickup ol{font-size:14px}
+}

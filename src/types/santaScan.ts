@@ -287,7 +287,7 @@ export interface WorkspaceNotification {
   id: string;
   workspaceId: string;
   recipientId: string;
-  kind: 'task_assigned' | 'sla_overdue' | 'retention_due';
+  kind: 'task_assigned' | 'sla_overdue' | 'retention_due' | 'scan_received';
   title: string;
   message: string;
   entityId: string;

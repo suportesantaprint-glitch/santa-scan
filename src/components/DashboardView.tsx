@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { ArrowRight, CheckCircle2, Clock3, FileText, FolderOpen, Plus, Search, UploadCloud } from 'lucide-react';
-import { DocumentRecord, Folder, SignatureRequest, WorkflowInstance, UserRole } from '../types/santaScan';
+import { ArrowRight, CheckCircle2, Clock3, FileText, FolderOpen, Plus, ScanLine, Search, UploadCloud } from 'lucide-react';
+import { DocumentRecord, Folder, SignatureRequest, WorkflowInstance, UserRole, WorkspaceNotification } from '../types/santaScan';
 import { formatTimestamp } from '../utils/blobStore';
 import { DocStatusText } from './StatusLabel';
 import { PageHeading } from './WorkspaceUi';
@@ -8,10 +8,63 @@ import { PageHeading } from './WorkspaceUi';
 interface Props {
   documents: DocumentRecord[]; folders: Folder[]; workflowInstances: WorkflowInstance[]; signatureRequests: SignatureRequest[];
   currentUserId: string; currentRole: UserRole; isAdmin: boolean; displayName: string;
+  receivedScans: WorkspaceNotification[];
+  onOpenScan: (notification: WorkspaceNotification) => Promise<void>;
   onNavigate: (tab: 'ged' | 'capture' | 'bpm' | 'sign' | 'governance') => void;
   onSelectDocument: (doc: DocumentRecord) => void; onSearch: (query: string) => void;
 }
-export const DashboardView: React.FC<Props> = ({ documents, folders, workflowInstances, signatureRequests, currentUserId, currentRole, isAdmin, displayName, onNavigate, onSelectDocument, onSearch }) => {
+function ReceivedScans({ receivedScans, onOpenScan }: Pick<Props, 'receivedScans' | 'onOpenScan'>) {
+  const [opening, setOpening] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [expanded, setExpanded] = useState(false);
+  async function open(notification: WorkspaceNotification) {
+    if (opening) return;
+    setError('');
+    setOpening(notification.id);
+    try {
+      await onOpenScan(notification);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Não foi possível abrir a digitalização.');
+    } finally { setOpening(null); }
+  }
+  if (!receivedScans.length) return null;
+  const visible = expanded ? receivedScans : receivedScans.slice(0, 3);
+  return (
+    <section className="surface overflow-hidden" aria-labelledby="received-scans-title">
+      <div className="flex flex-wrap items-center gap-3 px-5 py-4">
+        <ScanLine size={20} className="text-blue-700 dark:text-blue-400" aria-hidden="true" />
+        <h3 id="received-scans-title" className="font-semibold">Digitalizações recebidas</h3>
+        <span className="count-pill" role="status">{receivedScans.length} <span className="sr-only">por abrir</span></span>
+        {receivedScans.length > 3 && (
+          <button type="button" className="btn-text ml-auto" aria-expanded={expanded} aria-controls="received-scans-list" onClick={() => setExpanded(!expanded)}>
+            {expanded ? 'Mostrar menos' : 'Ver todas'}
+          </button>
+        )}
+      </div>
+      {error && <p role="alert" className="feedback-error mx-5 mb-4">{error}</p>}
+      <ul id="received-scans-list" className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-slate-100 dark:border-slate-800">
+        {visible.map(item => (
+          <li key={item.id}>
+            <button type="button" disabled={opening !== null} aria-busy={opening === item.id}
+              className="flex w-full items-center gap-3 px-5 py-4 text-left hover:bg-blue-50 dark:hover:bg-blue-950/40 disabled:cursor-wait"
+              onClick={() => void open(item)}>
+              <span className="size-2 shrink-0 rounded-full bg-blue-600 dark:bg-blue-400" aria-hidden="true" />
+              <span className="flex-1 min-w-0">
+                <span className="block break-words text-sm font-semibold">{item.title}</span>
+                {item.message && item.message !== item.title && <span className="block break-words mt-1 text-sm">{item.message}</span>}
+                <span className="block mt-1 text-xs text-slate-500 dark:text-slate-400">{formatTimestamp(item.createdAt)}</span>
+              </span>
+              <span className="text-sm font-semibold text-blue-700 dark:text-blue-400">{opening === item.id ? 'Abrindo…' : 'Abrir'}</span>
+              <ArrowRight size={16} aria-hidden="true" className="shrink-0 text-blue-700 dark:text-blue-400" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export const DashboardView: React.FC<Props> = ({ documents, folders, workflowInstances, signatureRequests, currentUserId, currentRole, isAdmin, displayName, onNavigate, onSelectDocument, onSearch, receivedScans, onOpenScan }) => {
   const [query, setQuery] = useState('');
   const tasks = workflowInstances.filter(w => w.status === 'em_andamento' && (isAdmin || (w.currentAssigneeId ? w.currentAssigneeId === currentUserId : w.currentAssigneeRole === currentRole)));
   const signatures = signatureRequests.filter(s => s.status === 'pendente');
@@ -21,6 +74,7 @@ export const DashboardView: React.FC<Props> = ({ documents, folders, workflowIns
   }).slice(0, 5);
   return <div className="space-y-7">
     <PageHeading eyebrow="Seu espaço de trabalho" title={`Olá, ${displayName.split(' ')[0]}.`} description="Guarde os documentos da empresa, encontre o que precisa e acompanhe as aprovações." />
+    <ReceivedScans receivedScans={receivedScans} onOpenScan={onOpenScan} />
     <section className="surface p-6 sm:p-8">
       <div className="flex items-center gap-3 mb-5"><span className="rounded-xl p-3 bg-blue-50 dark:bg-blue-950 text-blue-700"><Search size={24} /></span><div><h3 className="text-lg font-semibold">Qual documento você procura?</h3><p className="text-sm text-slate-500 mt-1">Busque pelo nome, número ou por um trecho do conteúdo.</p></div></div>
       <form className="flex flex-col sm:flex-row gap-3" onSubmit={e => { e.preventDefault(); onSearch(query.trim()); }}><label className="search-field flex-1"><Search size={19} /><input aria-label="Buscar documentos" value={query} onChange={e => setQuery(e.target.value)} placeholder="Ex.: contrato, nota fiscal ou nome do cliente" /></label><button className="btn-primary">Buscar documentos<ArrowRight size={16} /></button></form>

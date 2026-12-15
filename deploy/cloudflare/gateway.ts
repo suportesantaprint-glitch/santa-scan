@@ -13,14 +13,14 @@ export default {
   async fetch(request: Request, env: Environment): Promise<Response> {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return new Response('Not found', { status: 404 });
-    // Only short-lived upload/download capabilities may bypass the Vercel gateway secret.
+    // Only the listed panel routes and short-lived transfer capabilities bypass the proxy secret.
     const capability = /^\/api\/uploads\/binary\/[A-Za-z0-9_-]{40,60}$/.test(url.pathname) && ['POST', 'OPTIONS'].includes(request.method) ||
       /^\/api\/download\/[A-Za-z0-9_.-]{20,1500}$/.test(url.pathname) && ['GET', 'HEAD'].includes(request.method) ||
-      /^\/api\/konica\/uploads\/[A-Za-z0-9_-]{43}$/.test(url.pathname) && ['POST', 'GET'].includes(request.method);
-    const panelPage = /^\/api\/konica\/?$/.test(url.pathname) && request.method === 'GET' ||
-      /^\/api\/konica\/assets\/panel\.(css|js)$/.test(url.pathname) && request.method === 'GET' ||
-      /^\/api\/konica\/(home|help)$/.test(url.pathname) && request.method === 'GET' ||
-      /^\/api\/konica\/(login|logout|prepare)$/.test(url.pathname) && request.method === 'POST';
+      /^\/api\/(?:konica|ricoh)\/uploads\/[A-Za-z0-9_-]{43}$/.test(url.pathname) && ['POST', 'GET'].includes(request.method);
+    const panelPage = /^\/api\/(?:konica|ricoh)\/?$/.test(url.pathname) && request.method === 'GET' ||
+      /^\/api\/(?:konica|ricoh)\/assets\/panel\.(css|js)$/.test(url.pathname) && request.method === 'GET' ||
+      /^\/api\/(?:konica|ricoh)\/(home|help)$/.test(url.pathname) && request.method === 'GET' ||
+      /^\/api\/(?:konica|ricoh)\/(login|logout|prepare)$/.test(url.pathname) && request.method === 'POST';
     const fromProxy = Boolean(env.GATEWAY_TOKEN && await equalSecret(request.headers.get('x-santa-gateway-token') || '', env.GATEWAY_TOKEN));
     if (!capability && !panelPage && !fromProxy) return Response.json({ error: 'Gateway não autorizado.' }, { status: 403 });
     const target = new URL(`http://localhost:3000${url.pathname}${url.search}`);

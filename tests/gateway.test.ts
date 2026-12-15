@@ -39,3 +39,19 @@ test('gateway do painel descarta a identidade de IP e indicação de proxy forne
   } } };
   await gateway.fetch(new Request('https://gateway.example/api/konica', { headers: { 'x-santa-panel-proxy': 'vercel', 'x-santa-client-ip': 'forjado', 'CF-Connecting-IP': '198.51.100.10' } }), env);
 });
+
+test('Ricoh MP 501 expõe apenas páginas e métodos necessários pelo gateway', async () => {
+  const env = { GATEWAY_TOKEN: 'test', PRIVATE_API: { fetch: async (request: Request) => {
+    assert.equal(request.headers.has('x-santa-panel-proxy'), false);
+    return new Response('ok');
+  } } };
+  const call = async (method: string, path: string) => (await gateway.fetch(new Request('https://gateway.example/api/ricoh' + path, {
+    method, headers: { 'x-santa-panel-proxy': 'vercel' },
+  }), env)).status;
+  const ticket = '/uploads/' + 'c'.repeat(43);
+  for (const path of ['', '/', '/home', '/help', '/assets/panel.css', '/assets/panel.js', ticket]) assert.equal(await call('GET', path), 200);
+  for (const path of ['/prepare', '/login', '/logout', ticket]) assert.equal(await call('POST', path), 200);
+  for (const path of ['/prepare', '/login', '/uploads/curto', '/assets/.env', '/folders', '/admin', '/uploads/' + 'a'.repeat(44)]) assert.equal(await call('GET', path), 403);
+  assert.equal(await call('DELETE', ticket), 403);
+  assert.equal(await call('POST', '/home'), 403);
+});

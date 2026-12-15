@@ -100,7 +100,7 @@ function scopedAccessSql(kind: string, role: string, recipient?: string) {
     case 'auditLogs': return `${role}::text='admin'`;
     case 'notifications':
       return `r.data->>'recipientId'=${recipient} AND (
-        (r.data->>'kind'='retention_due' AND ${doc("r.data->>'entityId'")}) OR
+        (r.data->>'kind' IN ('retention_due','scan_received') AND ${doc("r.data->>'entityId'")}) OR
         (r.data->>'kind' IN ('task_assigned','sla_overdue') AND EXISTS (
           SELECT 1 FROM santa_records acl_workflow
           WHERE acl_workflow.workspace_id=r.workspace_id AND acl_workflow.kind='workflowInstances'

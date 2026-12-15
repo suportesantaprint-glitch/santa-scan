@@ -1,8 +1,19 @@
 # Santa Embedded — API de integração
 
-Primeira etapa: cadastro de multifuncionais e autorização de captura vinculada ao equipamento. O app web para o navegador de bizhub esta em `konica/`, sem homologacao fisica universal. Adaptadores de SDK/OEM permanecem dependentes do fabricante.
+## Painéis de digitalização
 
-## Fluxo
+| Equipamento | Acesso após publicação | Como digitalizar |
+| --- | --- | --- |
+| [Ricoh MP 501](ricoh/LEIA-ME.txt) | [Abrir /ricoh](https://santa-scan.vercel.app/ricoh) | TWAIN pelo servidor Windows, Scanner → Pasta com código SMB ou PDF pronto pelo navegador. |
+| [Konica Minolta bizhub](konica/README.md) | [Abrir /konica](https://santa-scan.vercel.app/konica) | Seleção de PDF com a função de digitalização do navegador da máquina, quando disponível. |
+
+O operador entra com CNPJ, usuário e senha, escolhe pasta e tipo e aguarda o protocolo. Cada envio aceita um PDF de até 50 MiB. Na Ricoh, **Enviar também para** gera um aviso para uma conta ativa da mesma empresa com acesso à pasta. O documento continua acessível a todos os usuários autorizados nessa pasta.
+
+O aplicativo Android da Ricoh se comunica diretamente com o gateway HTTPS fixo em `/api/ricoh`. O ZIP do servidor Windows é separado do APK. A instalação no painel depende da homologação e assinatura exigidas pela Ricoh. Verifique o modelo, o firmware e as formas de captura no equipamento físico antes da implantação.
+
+## Captura pareada por adaptador de fabricante
+
+O fluxo abaixo usa o endpoint de pareamento do Santa Capture e tem limite próprio de 3 MiB. Para usar o painel Ricoh ou bizhub, siga o guia da tabela acima.
 
 1. Administrador cadastra nome, fabricante e modelo em Captura OCR / Santa Embedded.
 2. Copia a credencial individual (ID e segredo) uma única vez. Guardar em armazenamento seguro do equipamento; revogar se houver suspeita de vazamento.

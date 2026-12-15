@@ -1,0 +1,196 @@
+Santa Scan | Ricoh MP 501 | Servidor Windows 0.1.0
+
+Abra https://santa-scan.vercel.app/ricoh depois de publicar o servidor,
+o gateway e o site. Salve esse endereço como favorito no navegador da
+multifuncional ou use um computador na mesma implantação. O atalho deve
+abrir a tela de acesso. Não salve senhas, links de envio ou páginas internas.
+
+O ZIP contém o servidor compilado e o assistente para Windows. Use a mesma
+instalação do Santa Scan que atende a empresa. O APK de teste é separado.
+Antes de liberar o uso, valide a MP 501 física, o firmware e a rede local.
+
+1. Como usar
+
+Entre com o CNPJ, usuário e senha de uma conta com permissão para digitalizar.
+Escolha a pasta e o tipo. Informe o nome do documento se quiser. Confira o
+destino e preencha os campos obrigatórios antes de salvar.
+
+Em “Como digitalizar”, as opções dependem da configuração do servidor.
+
+• Digitalizar agora pela Ricoh — coloque seus originais na máquina indicada,
+  confirme que são seus e escolha vidro, alimentador só frente ou frente e
+  verso. Toque em “Digitalizar e salvar” uma vez. O Windows aciona o scanner.
+• Scanner → Pasta (com código) — use o código de 10 números no nome do PDF
+  da Ricoh e retorne ao mesmo formulário. Veja o passo 5.
+• Escolher PDF pronto — no navegador, selecione o PDF já digitalizado.
+  Use o computador se o navegador da Ricoh não abrir o seletor de arquivos.
+
+O campo “Enviar também para” avisa outra conta ativa da mesma empresa em
+Início → Digitalizações recebidas. O destinatário precisa ter acesso à pasta.
+O aviso aponta para o original e não concede acesso, não cria uma cópia
+privada nem envia e-mail. Todos com permissão na pasta podem ver o documento.
+Para documentos confidenciais, escolha uma pasta com acesso restrito.
+
+Cada envio aceita um único PDF de até 50 MiB. A sessão dura até 15 minutos
+e o envio preparado vale 10 minutos. Aguarde “Documento salvo” e confira o
+protocolo. A sessão termina ao salvar. Se a conexão cair, confira o resultado
+e a pasta de destino antes de repetir. Uma solicitação TWAIN iniciada não
+aciona o scanner novamente com o mesmo código de envio.
+
+2. Preparar o servidor
+
+Use Node.js 22.12 ou superior, com npm, e PostgreSQL. Use “Extrair tudo”
+e preserve as subpastas do ZIP. Na pasta extraída, abra o PowerShell e rode
+o comando abaixo para conferir os arquivos sem instalar ou alterar o banco.
+
+    .\InstalarServidor.cmd -CheckOnly
+
+Se o Santa Scan já funciona neste servidor
+
+1. Faça backup do banco, da pasta de dados, do .env e da instalação atual.
+   Preserve a chave SANTA_SCAN_SIGNING_KEY e as permissões existentes.
+2. Espere os envios terminarem. Pare a API. Se ela usa a tarefa padrão,
+   execute no PowerShell como administrador, sem iniciar outra instância.
+
+    Stop-ScheduledTask -TaskName SantaScanServidor
+
+3. Atualize os arquivos do programa na mesma pasta usada pela tarefa.
+   Substitua build e dist pelas pastas completas do ZIP e atualize também
+   deploy, scripts, package.json e package-lock.json. Mantenha o .env e
+   os dados. Não execute o cadastro inicial da empresa novamente.
+4. Na pasta de instalação execute um comando por vez. Só avance com sucesso.
+
+    npm.cmd ci --omit=dev
+    npm.cmd run db:migrate
+    npm.cmd run db:check
+
+5. Edite o .env conforme os passos 3 a 5. Reinicie pela mesma conta e método
+   que já atendiam a empresa. Para a tarefa padrão, use
+
+    Start-ScheduledTask -TaskName SantaScanServidor
+
+Se esta é a primeira instalação
+
+1. Prepare o usuário e o banco usando deploy/windows/create-database.sql.
+   Defina a senha da conta PostgreSQL em ambiente protegido.
+2. Extraia o pacote para a pasta definitiva, por exemplo C:\SantaScan.
+   Execute InstalarServidor.cmd como administrador. Ele instala dependências,
+   cria o .env, aplica as migrações, registra a tarefa SantaScanServidor e
+   solicita a senha do administrador inicial da Santa Print (18.798.287/0001-02).
+3. Cadastre os usuários em Administração → Usuários e setores. Edite o .env
+   de produção para habilitar as formas de captura desejadas. Sempre reinicie
+   a API após mudar as variáveis.
+
+3. Publicar o painel
+
+Siga docs/PUBLICACAO.md. Mantenha a API em 127.0.0.1:3000. Use o túnel
+nomeado e o serviço PRIVATE_API para publicar o Worker atualizado de
+deploy/cloudflare/gateway.ts. Mantenha PostgreSQL e SMB na rede privada.
+
+No .env do Windows, use as origens HTTPS sem caminhos nem barra final.
+No exemplo, substitua o domínio pelo endereço fixo do Worker da implantação.
+
+    WEB_ORIGIN=https://santa-scan.vercel.app
+    PUBLIC_API_URL=https://seu-gateway.workers.dev
+    SANTA_SCAN_PANEL_ORIGIN=https://seu-gateway.workers.dev
+
+Na Vercel, publique o projeto atualizado com a rota /ricoh, o proxy
+api/index.ts e a interface de Início. Use SANTA_SCAN_BACKEND_URL com a
+origem do Worker. Configure SANTA_SCAN_GATEWAY_TOKEN com o mesmo segredo
+de GATEWAY_TOKEN no Worker. Guarde as credenciais do banco apenas no servidor.
+
+O atalho /ricoh encaminha ao gateway. O aplicativo Android usa diretamente
+a API /api/ricoh no gateway HTTPS fixado na compilação. Confira se o
+endereço do APK corresponde ao Worker publicado. Alterar o .env do Windows
+não muda o destino de um APK pronto. O APK de teste requer homologação e
+assinatura aceitas pela Ricoh para instalação no painel. O acesso pelo
+navegador pode ser testado antes, sem instalar o APK.
+
+4. Captura direta por TWAIN de rede
+
+Instale no servidor o driver TWAIN de rede da Ricoh e o NAPS2 Console.
+Configure o endereço da MP 501 no driver. Com a mesma conta Windows usada
+pela API, liste os dispositivos disponíveis. Ajuste o caminho se necessário.
+
+    & "C:\Program Files\NAPS2\NAPS2.Console.exe" --listdevices --driver twain
+
+Use o nome exclusivo ou o ID exato da máquina. O NAPS2 aceita nomes parciais,
+que podem selecionar outro equipamento. Edite as três variáveis no .env.
+Troque os valores de exemplo pelo CNPJ autorizado e o dispositivo correto.
+
+    SANTA_SCAN_RICOH_CNPJ=18798287000102
+    SANTA_SCAN_RICOH_DEVICE="NOME_EXATO_DA_RICOH"
+    SANTA_CAPTURE_ENGINE="C:/Program Files/NAPS2/NAPS2.Console.exe"
+
+Cada processo atende um dispositivo e um CNPJ. Mantenha uma única instância
+da API por scanner. A opção aparece quando a configuração e o executável
+estão disponíveis para a empresa. Faça uma leitura real para verificar o
+driver. Use A4 no teste. A captura usa 300 dpi, tons de cinza, sem OCR
+automático e tempo máximo de 75 segundos por chamada ao NAPS2.
+
+A tarefa padrão roda como SYSTEM. Um teste no desktop do administrador pode
+usar configurações de driver diferentes. Valide pelo painel com a API
+executada pela tarefa real, inclusive após reiniciar o servidor. Se o driver
+exigir uma janela interativa ou não funcionar nessa conta, use o fluxo SMB.
+Para desativar a captura direta, deixe as três variáveis vazias e reinicie.
+
+5. Scanner → Pasta por SMB
+
+1. Defina a raiz local no Windows. Ela deve ficar separada dos arquivos
+   definitivos do Santa Scan.
+
+    SANTA_SCAN_RICOH_INBOX=D:/EntradaRicoh
+
+2. Crie uma subpasta real para cada CNPJ, sem pontuação e sem links.
+   Exemplo para a Santa Print
+
+    D:\EntradaRicoh\18798287000102
+
+3. Compartilhe por SMB somente a subpasta da empresa. Use uma conta
+   exclusiva da Ricoh com permissão para gravar ali. A conta da API precisa
+   listar e ler os arquivos. Restrinja o acesso no compartilhamento e no
+   NTFS. Cadastre na Ricoh um destino “Santa Scan” com o caminho da pasta
+   compartilhada, por exemplo \\SERVIDOR\SantaScanEntrada.
+4. Reinicie a API. Prepare o envio no painel e guarde o código de 10 números.
+   Na máquina, abra Scanner → Pasta → Santa Scan. Em Nome do arquivo, digite
+   apenas os números. Selecione PDF multipágina, sem divisão nem número
+   sequencial. Pressione Iniciar e aguarde o fim da transferência.
+5. Para o código de exemplo 1234567890, use um dos nomes abaixo. A segunda
+   opção permite data e hora anexadas pela máquina no formato AAAAMMDDhhmm.
+
+    1234567890.pdf
+    1234567890_202612151430.pdf
+
+6. Volte ao mesmo formulário e toque em “Receber PDF e salvar”. Se o painel
+   da Ricoh fechar o navegador ao trocar de aplicativo, gere o código pelo
+   computador e conclua pelo mesmo computador. Não compartilhe o código.
+   Se houver duas cópias, uma sequência como _001 ou um lote dividido,
+   prepare um novo envio com outro código e um único PDF.
+
+A API copia o PDF e preserva o original na pasta de entrada. Defina uma
+rotina de limpeza protegida conforme a política de retenção da empresa.
+
+6. Conferir antes de liberar
+
+Na pasta do servidor, confira as configurações e o endereço público.
+
+    npm.cmd run check:config
+    npm.cmd run check:deployment -- https://santa-scan.vercel.app
+
+O segundo comando verifica o site, a prontidão da API, as entradas web e a
+resposta inicial em JSON da API Ricoh no domínio final do painel. Essas
+consultas não acionam o scanner. Confira também a data, o DNS e o certificado
+HTTPS no equipamento.
+
+Faça o teste físico com folhas sem dados confidenciais. Confira o total e a
+ordem das páginas no vidro e no alimentador, incluindo frente e verso.
+Valide um envio por SMB se essa opção estiver habilitada. Confira o protocolo,
+o encerramento da sessão, o PDF salvo e o aviso na conta destinatária.
+Confirme que uma conta sem acesso à pasta não consegue abrir o documento.
+Repita após reiniciar o Windows. Registre o modelo e o firmware testados.
+
+Referências
+Ricoh MP 501SPF, recursos de digitalização na página 8
+https://www.ricoh-americalatina.com/files/18860/mp501spf.pdf
+NAPS2 Console, opções de linha de comando
+https://www.naps2.com/doc/command-line

@@ -11,4 +11,4 @@ await build({
 await mkdir('build/cli', { recursive: true });
 await copyFile('server/postgres/schema.sql', 'build/schema.sql');
 await copyFile('server/postgres/schema.sql', 'build/cli/schema.sql');
-for (const name of ['panel.css', 'panel.js', 'panel-logo.png']) await copyFile('server/konica/' + name, 'build/' + name);
+for (const name of ['panel.css', 'panel.js', 'panel-logo.png']) await copyFile('server/panel/' + name, 'build/' + name);

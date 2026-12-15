@@ -40,7 +40,10 @@ import {
 } from './types/santaScan';
 import {
   ensureUserAndWorkspaceBootstrap,
+  fetchReceivedDocument,
+  fetchUnreadNotifications,
   fetchWorkspaceData,
+  markWorkspaceNotificationRead,
 } from './services/santaScanService';
 import { seedCorporateWorkspace } from './services/seedService';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -61,6 +64,8 @@ type NavTab = 'dashboard' | 'ged' | 'capture' | 'bpm' | 'sign' | 'governance' | 
 function SantaScanWorkspace() {
   const sessionEpoch = useRef(0);
   const loadSequence = useRef(0);
+  const notificationSequence = useRef(0);
+  const selectionSequence = useRef(0);
   const [authReady, setAuthReady] = useState(false);
   const [sessionUser, setSessionUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
@@ -110,6 +115,8 @@ function SantaScanWorkspace() {
   }, [darkMode]);
 
   const clearWorkspaceData = useCallback(() => {
+    ++notificationSequence.current;
+    ++selectionSequence.current;
     setMembers([]); setFolders([]); setRetentionPolicies([]); setDocTypes([]);
     setDocuments([]); setWorkflows([]); setWorkflowInstances([]); setSignatureRequests([]);
     setAuditLogs([]); setNotifications([]); setSelectedDocId(null); setSelectedDocOverride(null);
@@ -175,6 +182,32 @@ function SantaScanWorkspace() {
   }, [clearWorkspaceData, loadAllWorkspaceData]);
 
   const epoch = sessionEpoch.current;
+  useEffect(() => {
+    if (!workspace || !sessionUser || loadingData || activeTab !== 'dashboard') return;
+    let pending = false;
+    const refresh = async () => {
+      if (pending || document.hidden || auth.currentUser !== sessionUser) return;
+      pending = true;
+      const request = ++notificationSequence.current;
+      try {
+        const unread = await fetchUnreadNotifications(workspace.id, sessionUser.uid);
+        if (request === notificationSequence.current && sessionEpoch.current === epoch && auth.currentUser === sessionUser) {
+          setNotifications(unread);
+        }
+      } catch {
+        // Keep the last successful list during a temporary network failure.
+      } finally { pending = false; }
+    };
+    const timer = window.setInterval(refresh, 60_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      ++notificationSequence.current;
+      ++selectionSequence.current;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [activeTab, epoch, loadingData, sessionUser, workspace]);
+
   const handleLogin = async (credentials: { cnpj: string; username: string; password: string }) => {
     setAuthLoading(true);
     setAuthError(null);
@@ -254,13 +287,35 @@ function SantaScanWorkspace() {
     (selectedDocOverride?.id === selectedDocId ? selectedDocOverride : null);
   const handleSelectDocument = (doc: DocumentRecord) => {
     if (sessionEpoch.current !== epoch || doc.workspaceId !== workspace.id) return;
+    ++selectionSequence.current;
     setSelectedDocId(doc.id);
     setSelectedDocOverride(doc);
   };
 
+  const receivedScans = notifications.filter(item => item.kind === 'scan_received' && !item.read &&
+    item.workspaceId === workspace.id && item.recipientId === sessionUser.uid);
+  const openReceivedScan = async (notification: WorkspaceNotification) => {
+    if (!receivedScans.includes(notification) || auth.currentUser !== sessionUser) return;
+    const selection = ++selectionSequence.current;
+    const current = () => sessionEpoch.current === epoch && auth.currentUser === sessionUser;
+    // Resolve the latest ACL even for a cached document, including scans outside the first page.
+    const scan = await fetchReceivedDocument(workspace.id, notification.entityId);
+    if (!current() || selection !== selectionSequence.current) return;
+    setDocuments(list => list.map(item => item.id === scan.id ? scan : item));
+    handleSelectDocument(scan);
+    try {
+      await markWorkspaceNotificationRead({ workspaceId: workspace.id, notificationId: notification.id });
+      if (!current()) return;
+      ++notificationSequence.current;
+      setNotifications(list => list.filter(item => item.id !== notification.id));
+    } catch {
+      if (current()) throw new Error('O documento foi aberto, mas o aviso continua pendente. Tente novamente.');
+    }
+  };
+
   const pendingTasks = workflowInstances.filter(w => w.status === 'em_andamento' && (isAdmin || (w.currentAssigneeId ? w.currentAssigneeId === sessionUser.uid : w.currentAssigneeRole === currentMember?.role))).length;
   const navItems = [
-    { id: 'dashboard' as NavTab, label: 'Início', icon: LayoutDashboard, badge: 0 },
+    { id: 'dashboard' as NavTab, label: 'Início', icon: LayoutDashboard, badge: receivedScans.length },
     { id: 'ged' as NavTab, label: 'Meus documentos', icon: FolderArchive, badge: documents.length },
     { id: 'capture' as NavTab, label: 'Adicionar documento', icon: Plus, badge: 0 },
     { id: 'bpm' as NavTab, label: 'Pendências', icon: Clock3, badge: pendingTasks },
@@ -308,6 +363,8 @@ function SantaScanWorkspace() {
               <Suspense fallback={<div role="status" className="surface p-10 text-center text-sm text-slate-500">Carregando esta página...</div>}>
               {activeTab === 'dashboard' && (
                 <DashboardView
+                  receivedScans={receivedScans}
+                  onOpenScan={openReceivedScan}
                   documents={documents}
                   folders={folders}
                   workflowInstances={workflowInstances}
@@ -369,7 +426,7 @@ function SantaScanWorkspace() {
                   currentUserRole={currentMember?.role || profile.role}
                   isAdmin={isAdmin}
                   members={members}
-                  notifications={notifications}
+                  notifications={notifications.filter(item => item.kind !== 'scan_received')}
                   onRefresh={() => loadAllWorkspaceData(workspace.id, epoch)}
                   onSelectDocument={handleSelectDocument}
                 />

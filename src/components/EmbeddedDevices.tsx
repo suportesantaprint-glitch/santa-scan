@@ -42,6 +42,11 @@ export function EmbeddedDevices({ workspaceId, isAdmin, onPair, busy }: Props) {
       <p className="text-sm text-slate-500">Abra o Santa Scan no navegador do painel: entre com CNPJ, usuário e senha, escolha a pasta e digitalize. Requer navegador e envio digitalizado habilitados na máquina.</p>
       <a href="/konica" target="_blank" rel="noopener noreferrer" className="btn-primary">Abrir app para bizhub</a>
     </div>
+    <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-5 dark:border-blue-900 dark:bg-blue-950/20 space-y-3">
+      <h4 className="font-semibold">Ricoh MP 501</h4>
+      <p className="text-sm text-slate-500">Inicie a digitalização pelo sistema com TWAIN de rede ou receba um PDF por pasta de rede. Escolha a pasta e, se quiser, envie o documento também para outra conta da empresa. As opções dependem da configuração do servidor.</p>
+      <a href="/ricoh" target="_blank" rel="noopener noreferrer" className="btn-primary">Digitalizar com a Ricoh</a>
+    </div>
     <details className="rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-3"><summary className="text-sm font-medium cursor-pointer">Equipamentos com adaptador dedicado</summary>
     <p className="text-xs text-slate-500 mt-3">Cadastro e pareamento para integrações que usam adaptador homologado do fabricante.</p>
     <button type="button" disabled={disabled} onClick={() => void run(refresh)} className="border rounded-lg px-3 py-2 text-xs">Atualizar equipamentos</button>
