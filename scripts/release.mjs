@@ -17,7 +17,13 @@ function crc32(buffer) {
 async function zip(fileName, entries) {
   const local = [], directory = []; let offset = 0;
   for (const [entryName, file] of entries) {
-    const data = await readFile(file), compressed = deflateRawSync(data, { level: 9 });
+    let data = await readFile(file);
+    // Windows CMD can discard characters after bare LF. Never rely on checkout settings.
+    if (/\.(cmd|bat|ps1)$/i.test(entryName)) {
+      const source = data.toString('utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/\n/g, '\r\n');
+      data = Buffer.from((/\.ps1$/i.test(entryName) ? '\uFEFF' : '') + source, 'utf8');
+    }
+    const compressed = deflateRawSync(data, { level: 9 });
     const name = Buffer.from(entryName, 'utf8'), crc = crc32(data);
     const header = Buffer.alloc(30);
     header.writeUInt32LE(0x04034b50, 0); header.writeUInt16LE(20, 4); header.writeUInt16LE(0x800, 6);
@@ -38,6 +44,7 @@ async function zip(fileName, entries) {
 }
 await copyFile(new URL('docs/INSTALACAO-WINDOWS.txt', root), new URL('LEIA-ME.txt', output));
 await copyFile(new URL('docs/AUDITORIA-E-ENTREGA.md', root), new URL('AUDITORIA-E-ENTREGA.md', output));
+await copyFile(new URL('embedded/konica/README.md', root), new URL('LEIA-ME-KONICA.md', output));
 await zip('SantaScan-1.0.0-Windows-x64-Portatil.zip', [
   ['SantaScan.exe', new URL('SantaScan.exe', output)],
   ['SantaScan.exe.config', new URL('SantaScan.exe.config', output)],
@@ -61,7 +68,7 @@ async function walk(url, prefix) {
 }
 for (const dir of dirs) await walk(new URL(dir + '/', root), dir);
 for (const file of [
-  'README.md', 'package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts', 'index.html', '.gitignore', '.env.example',
+  'README.md', 'package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts', 'index.html', '.gitignore', '.gitattributes', '.env.example',
   'server.ts', 'firebase-applet-config.json', 'firebase-blueprint.json', 'firebase.json', 'vercel.json',
   'firestore.rules', 'storage.rules', 'security_spec.md', 'eslint.config.mjs',
   'functions/package.json', 'functions/tsconfig.json',
@@ -71,9 +78,17 @@ for (const file of [
 }
 await zip('SantaScan-1.0.0-Projeto-e-Servidor.zip', projectEntries);
 
-const serverEntries = projectEntries.filter(([name]) => ['build/', 'dist/', 'deploy/', 'docs/'].some(prefix => name.startsWith('santa-scan/' + prefix)) ||
+const serverEntries = projectEntries.filter(([name]) => ['build/', 'dist/', 'deploy/', 'docs/', 'embedded/konica/'].some(prefix => name.startsWith('santa-scan/' + prefix)) ||
   ['README.md', 'package.json', 'package-lock.json', '.env.example', 'scripts/check-config.mjs', 'scripts/check-deployment.mjs'].some(file => name === `santa-scan/${file}`));
 await zip('SantaScan-1.0.0-Servidor-Windows.zip', serverEntries.map(([name, file]) => [name.replace(/^santa-scan\//, ''), file]));
+const konicaEntries = serverEntries.map(([name, file]) => [name.replace(/^santa-scan\//, ''), file]);
+konicaEntries.push(['InstalarServidor.cmd', new URL('deploy/windows/InstalarServidor.cmd', root)],
+  ['InstalarServidor.ps1', new URL('deploy/windows/InstalarServidor.ps1', root)],
+  ['LEIA-ME-KONICA.md', new URL('embedded/konica/README.md', root)],
+  ['HOMOLOGACAO.md', new URL('embedded/konica/HOMOLOGACAO.md', root)],
+  ['identidade/SantaScan.ico', new URL('public/SantaScan.ico', root)],
+  ['identidade/logo-original.png', new URL('public/santa-scan-logo.png', root)]);
+await zip('SantaScan-Konica-bizhub-0.1.1.zip', konicaEntries);
 
 let checksums = '';
 for (const name of (await readdir(output)).sort()) {

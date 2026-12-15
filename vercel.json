@@ -7,8 +7,9 @@
     "api/index.ts": { "maxDuration": 300 }
   },
   "rewrites": [
+    { "source": "/konica", "destination": "/api" },
     { "source": "/api/:path*", "destination": "/api" },
-    { "source": "/((?!assets/|favicon.svg|icon-192.png|icon-512.png|manifest.webmanifest).*)", "destination": "/index.html" }
+    { "source": "/((?!assets/|favicon.svg|SantaScan.ico|santa-scan-logo.png|icon-192.png|icon-512.png|manifest.webmanifest).*)", "destination": "/index.html" }
   ],
   "headers": [
     {

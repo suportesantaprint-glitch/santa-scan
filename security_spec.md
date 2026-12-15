@@ -30,6 +30,10 @@
 
 ## Limites e homologação
 
+O painel Konica usa cookies HttpOnly/Secure em HTTPS, CSRF no login e nas operações, sessão separada de até 15 minutos e upload de 10 minutos vinculado ao usuário/empresa. O PDF de até 50 MiB vai ao gateway com capacidade temporária, sem passar pelo corpo Vercel. Pasta/permissão e campos obrigatórios são conferidos no servidor. Arquivo, metadados, versão, auditoria e recibo são publicados em transação; concorrência ou repetição não duplicam o documento. A sessão é revogada após salvar. Se o reconhecimento de COMMIT for perdido, o código verifica referências antes de remover o arquivo. Sem banco acessível, preserva o arquivo privado para revisão em vez de arriscar apagar um documento salvo.
+
+Este modo autentica o funcionário/setor e não atesta criptograficamente a origem física do scanner. O log identifica recebimento pelo painel. Não grava senha ou token no armazenamento JavaScript do equipamento. O navegador e a política da multifuncional também devem impedir gravação de senhas. O gateway remove a indicação de proxy/IP fornecida por visitantes diretos do painel.
+
 O OCR envia conteúdo ao Gemini configurado no servidor; habilite apenas conforme a política de tratamento de documentos da empresa. Aceites demonstrativos não assinam o PDF com certificado digital. O core Java não substitui SDK e homologação do fabricante.
 
 Os testes usam um motor PostgreSQL PGlite local em memória; faltam testes na instalação PostgreSQL Windows, túnel e equipamentos reais. Workers VPC é beta. Backups, restauração, monitoramento, certificados de assinatura dos executáveis e capacidade do servidor precisam ser homologados no ambiente do cliente.

@@ -35,7 +35,7 @@ $connection = 'postgresql://{0}:{1}@{2}:{3}/{4}' -f [Uri]::EscapeDataString($dbU
 $dbPassword = $null
 $lines = @(
     "DATABASE_URL=$connection", "SANTA_SCAN_DATA_DIR=$($dataDir.Replace('\','/'))", "SANTA_SCAN_SIGNING_KEY=$signingKey",
-    'WEB_ORIGIN=https://santa-scan.vercel.app', "PUBLIC_API_URL=$($publicUrl.TrimEnd('/'))", 'HOST=127.0.0.1', 'PORT=3000', 'NODE_ENV=production',
+    'WEB_ORIGIN=https://santa-scan.vercel.app', "PUBLIC_API_URL=$($publicUrl.TrimEnd('/'))", "SANTA_SCAN_PANEL_ORIGIN=$($publicUrl.TrimEnd('/'))", 'HOST=127.0.0.1', 'PORT=3000', 'NODE_ENV=production',
     'GEMINI_API_KEY=', 'GEMINI_MODEL=gemini-2.5-flash', 'SANTA_SCAN_TIMEZONE=America/Sao_Paulo'
 )
 [IO.File]::WriteAllLines($envPath, $lines, (New-Object Text.UTF8Encoding $false))

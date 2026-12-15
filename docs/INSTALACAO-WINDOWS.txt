@@ -60,3 +60,11 @@ ESTADO DA ENTREGA
 Verifique AUDITORIA-E-ENTREGA.md nesta pasta para o estado do servidor.
 O guia de uso está em docs/GUIA-DE-USO.md no pacote do projeto/servidor.
 Santa Sign é um registro demonstrativo de aceite e integridade, sem assinatura digital certificada.
+
+
+APP NO PAINEL KONICA BIZHUB
+Use SantaScan-Konica-bizhub-0.1.1.zip para implantar o app e o servidor.
+O acesso previsto e https://santa-scan.vercel.app/konica, apos a publicacao.
+Leia LEIA-ME-KONICA.md. Esta modalidade exige navegador e upload digitalizado
+habilitados na bizhub; nao e um instalador OEM universal.
+O logo/icone fornecido pelo proprietario foi aplicado aos aplicativos.

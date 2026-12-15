@@ -15,13 +15,20 @@ export default {
     if (!url.pathname.startsWith('/api/')) return new Response('Not found', { status: 404 });
     // Only short-lived upload/download capabilities may bypass the Vercel gateway secret.
     const capability = /^\/api\/uploads\/binary\/[A-Za-z0-9_-]{40,60}$/.test(url.pathname) && ['POST', 'OPTIONS'].includes(request.method) ||
-      /^\/api\/download\/[A-Za-z0-9_.-]{20,1500}$/.test(url.pathname) && ['GET', 'HEAD'].includes(request.method);
-    if (!capability && (!env.GATEWAY_TOKEN || !await equalSecret(request.headers.get('x-santa-gateway-token') || '', env.GATEWAY_TOKEN))) return Response.json({ error: 'Gateway não autorizado.' }, { status: 403 });
+      /^\/api\/download\/[A-Za-z0-9_.-]{20,1500}$/.test(url.pathname) && ['GET', 'HEAD'].includes(request.method) ||
+      /^\/api\/konica\/uploads\/[A-Za-z0-9_-]{43}$/.test(url.pathname) && ['POST', 'GET'].includes(request.method);
+    const panelPage = /^\/api\/konica\/?$/.test(url.pathname) && request.method === 'GET' ||
+      /^\/api\/konica\/assets\/panel\.(css|js)$/.test(url.pathname) && request.method === 'GET' ||
+      /^\/api\/konica\/(home|help)$/.test(url.pathname) && request.method === 'GET' ||
+      /^\/api\/konica\/(login|logout|prepare)$/.test(url.pathname) && request.method === 'POST';
+    const fromProxy = Boolean(env.GATEWAY_TOKEN && await equalSecret(request.headers.get('x-santa-gateway-token') || '', env.GATEWAY_TOKEN));
+    if (!capability && !panelPage && !fromProxy) return Response.json({ error: 'Gateway não autorizado.' }, { status: 403 });
     const target = new URL(`http://localhost:3000${url.pathname}${url.search}`);
     const headers = new Headers(request.headers);
     headers.delete('x-santa-gateway-token'); headers.delete('host');
+    if (!fromProxy) headers.delete('x-santa-panel-proxy');
     // The Windows API is reachable only through this fixed VPC service binding.
-    headers.set('x-santa-client-ip', capability ? request.headers.get('CF-Connecting-IP') || 'unknown' : request.headers.get('x-santa-client-ip') || request.headers.get('CF-Connecting-IP') || 'unknown');
+    headers.set('x-santa-client-ip', !fromProxy ? request.headers.get('CF-Connecting-IP') || 'unknown' : request.headers.get('x-santa-client-ip') || request.headers.get('CF-Connecting-IP') || 'unknown');
     try {
       const response = await env.PRIVATE_API.fetch(new Request(target, { method: request.method, headers, body: ['GET', 'HEAD'].includes(request.method) ? undefined : request.body, redirect: 'manual' }));
       const outgoing = new Response(response.body, response); outgoing.headers.set('Cache-Control', 'no-store'); return outgoing;

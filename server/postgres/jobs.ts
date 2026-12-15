@@ -34,6 +34,7 @@ export async function maintain(db: Database) {
   await db.query('DELETE FROM santa_login_limits WHERE expires_at<now()');
   await db.query('DELETE FROM santa_uploads WHERE expires_at<now()');
   await db.query('DELETE FROM santa_capture_sessions WHERE expires_at<now()');
+  await db.query('DELETE FROM santa_panel_uploads WHERE expires_at<now()');
   await deleteQueuedFiles(db);
 }
 export function startMaintenance(db: Database) {

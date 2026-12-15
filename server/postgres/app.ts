@@ -9,20 +9,24 @@ import { constants } from 'node:fs';
 import { extractOcr } from '../ocr.ts';
 import multer from 'multer';
 import { installCapture } from './capture.ts';
+import { installKonica } from '../konica/app.ts';
 
 export function createPostgresApp(db: Database, origin: () => string = () => (process.env.PUBLIC_API_URL || `http://127.0.0.1:${process.env.PORT || 3000}`).replace(/\/+$/, '')) {
   const app = express(); app.disable('x-powered-by');
   app.use('/api', (_req, res, next) => { res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); next(); });
   app.use(express.json({ limit: '2mb' }));
+  installKonica(app, db, origin);
+  app.get(['/konica', '/konica/'], (_req, res) => { res.redirect(303, '/api/konica'); });
   const authorize = (req: express.Request) => authenticate(db, (req.get('authorization') || '').replace(/^Bearer /, ''));
   app.get('/api/health', (_req, res) => { res.json({ ok: true, service: 'santa-scan-api', version: '1.0.0', database: 'postgresql' }); });
   app.get('/api/ready', asyncRoute(async (_req, res) => {
-    let database = false, files = false;
+    let database = false, files = false, panel = false;
     try { await db.query('SELECT 1 FROM santa_companies LIMIT 1'); database = true; } catch { }
+    try { await db.query('SELECT 1 FROM santa_panel_sessions LIMIT 1'); panel = true; } catch { }
     try { await mkdir(fileRoot(), { recursive: true }); await access(fileRoot(), constants.W_OK | constants.R_OK); files = true; } catch { }
     const signing = Boolean(process.env.SANTA_SCAN_SIGNING_KEY && process.env.SANTA_SCAN_SIGNING_KEY.length >= 32);
-    const configured = database && files && signing;
-    res.status(configured ? 200 : 503).json({ configured, features: { database, files, signing, ocr: Boolean(process.env.GEMINI_API_KEY), search: database } });
+    const configured = database && panel && files && signing;
+    res.status(configured ? 200 : 503).json({ configured, features: { database, panel, files, signing, ocr: Boolean(process.env.GEMINI_API_KEY), search: database } });
   }));
   app.post('/api/auth/login', asyncRoute(async (req, res) => {
     const result = await login(db, req.body, req.get('x-santa-client-ip') || req.get('cf-connecting-ip') || req.ip || 'local'); res.json(result);
