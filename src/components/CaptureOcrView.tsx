@@ -334,7 +334,12 @@ export const CaptureOcrView: React.FC<CaptureOcrViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <PageHeading title="Adicionar documento" description="Escolha de onde vem o arquivo. Depois confira os dados e salve na pasta desejada." />
+      <div className="flex flex-wrap gap-3 items-center justify-between">
+        <PageHeading title="Adicionar documento" description="Escolha de onde vem o arquivo. Depois confira os dados e salve na pasta desejada." />
+        <a href="/ricoh" target="_blank" rel="noopener noreferrer" className="btn-primary" aria-label="Digitalizar na Ricoh (abre o painel em outra aba)">
+          <ScanLine size={18} aria-hidden="true" />Digitalizar na Ricoh
+        </a>
+      </div>
       <ol className="flex flex-wrap items-center gap-3 sm:gap-6 text-sm text-slate-500 pb-3"><li className="flex items-center gap-2"><span className="count-pill">1</span>Escolha o arquivo</li><li className="flex items-center gap-2"><span className="count-pill">2</span>Confira os dados</li><li className="flex items-center gap-2"><span className="count-pill">3</span>Salve nos documentos</li></ol>
       <div role="tablist" aria-label="Origem do documento" className="grid sm:grid-cols-3 gap-3">
         {[

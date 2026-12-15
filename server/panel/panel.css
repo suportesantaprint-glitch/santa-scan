@@ -208,3 +208,21 @@ body.ricoh {
   .ricoh .stepbar li { font-size: 12px; margin: 0 4px }
   .ricoh .exit { margin-left: 3px; padding: 12px 9px }
 }
+
+/* Keep the capture choices on the panel without opening a native select dialog. */
+.ricoh .scan-actions { clear: both; margin: 0 -4px }
+.ricoh .scan-actions .button { margin: 4px; min-height: 48px; padding: 12px 19px }
+.ricoh .scan-actions .primary { min-width: 42% }
+.ricoh .scan-switch { margin: 0 0 12px }
+.ricoh .form-card .scanner-unavailable { clear: both; font-size: 14px; line-height: 1.4; color: #173f60; margin: 4px 0 }
+.ricoh .scanner-unavailable a { display: inline-block; padding: 6px 2px; font-weight: bold }
+@media (min-width:721px) {
+  .ricoh .scan-destination > label.field { float: left; width: 48% }
+  .ricoh .scan-destination .scan-recipient { float: right; width: 48%; margin-top: 0 }
+  .ricoh .scan-recipient .right { float: none; width: 100% }
+  .ricoh .scan-destination .hint { display: none }
+}
+@media (max-width:720px) {
+  .ricoh .scan-actions { margin: 0 }
+  .ricoh .scan-actions .button { width: 100%; margin: 4px 0 }
+}
