@@ -10,14 +10,15 @@ export default async function handler(req: IncomingMessage & { body?: unknown },
     const backend = new URL(configured);
     if (backend.protocol !== 'https:' || backend.username || backend.password || backend.search || backend.hash) throw new Error('Backend inválido.');
     const incoming = new URL(req.url || '/api/health', 'https://santa-scan.vercel.app');
-    const pathname = ['/konica', '/konica/'].includes(incoming.pathname) ? '/api/konica' : incoming.pathname;
+    const pathname = incoming.pathname.replace(/^\/(konica|ricoh)\/?$/, '/api/$1');
     if (!pathname.startsWith('/api/')) { res.statusCode = 404; res.end(); return; }
-    const panel = pathname === '/api/konica' || pathname.startsWith('/api/konica/');
+    const panel = /^\/api\/(konica|ricoh)(?:\/|$)/.exec(pathname)?.[1];
     const target = new URL(pathname + incoming.search, backend.origin);
     const headers = new Headers({ 'x-santa-gateway-token': gatewayToken, 'User-Agent': 'SantaScan-Vercel/1.0' });
     for (const name of ['authorization', 'content-type', 'accept', 'x-capture-secret', 'x-embedded-device', 'x-embedded-secret']) { const value = req.headers[name]; if (typeof value === 'string') headers.set(name, value); }
     if (panel && typeof req.headers.cookie === 'string') {
-      const cookies = req.headers.cookie.split(';').map(value => value.trim()).filter(value => /^(santa_panel|santa_panel_login)=/.test(value));
+      const name = panel === 'ricoh' ? 'santa_ricoh' : 'santa_panel';
+      const cookies = req.headers.cookie.split(';').map(value => value.trim()).filter(value => value.startsWith(name + '=') || value.startsWith(name + '_login='));
       if (cookies.length) headers.set('cookie', cookies.join('; '));
     }
     if (panel) headers.set('x-santa-panel-proxy', 'vercel');

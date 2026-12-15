@@ -17,10 +17,15 @@ Os arquivos gerados ficam em `release/`:
 | SantaScan-1.0.0-Projeto-e-Servidor.zip | Código e arquivos de desenvolvimento. |
 | SantaEmbedded-core-0.1.0.jar | Biblioteca de integração; exige adaptador e SDK do fabricante da multifuncional. |
 | SantaScan-Konica-bizhub-0.1.1.zip | App de painel pelo navegador da bizhub, servidor compilado e assistente de implantação. |
+| SantaScan-Ricoh-MP501-0.1.0.zip | Servidor compilado, assistente Windows e guia para a MP 501. O APK é distribuído separadamente. |
 
 O inicializador requer .NET Framework 4.8 e Edge/Chrome ou navegador padrão. O Santa Capture requer WebView2, NAPS2 Console e o driver do scanner. Não distribui drivers ou o SDK de multifuncionais.
 
 O app **Konica bizhub** abre com CNPJ/usuário/senha e usa a digitalização nativa do navegador, com protocolo e encerramento da sessão após salvar. Compatibilidade exige navegador, upload e HTTPS habilitados; não há garantia física para todos os modelos. Veja [o guia Konica](embedded/konica/README.md). O logo e os ícones usam a imagem fornecida pelo proprietário.
+
+Após publicar a API Windows, o gateway e o site, abra [o painel da Ricoh MP 501](https://santa-scan.vercel.app/ricoh) no navegador da multifuncional ou de um computador. O [guia Ricoh](embedded/ricoh/LEIA-ME.txt) explica como atualizar um servidor existente, habilitar a captura direta por TWAIN ou receber um PDF pela pasta de rede. No navegador também é possível escolher um PDF pronto. Cada envio aceita um PDF de até 50 MiB.
+
+**Enviar também para** avisa outra conta ativa da mesma empresa em **Início → Digitalizações recebidas**. A pasta mantém suas permissões. Todos com acesso à pasta podem consultar o documento. O aplicativo Android usa o gateway HTTPS fixo em `/api/ricoh` e depende de assinatura, homologação da Ricoh e testes no equipamento antes da instalação no painel.
 
 **Endereço dos usuários:** https://santa-scan.vercel.app/. Os instaladores não ativam o servidor ou a publicação. Consulte [a instalação Windows](docs/INSTALACAO-WINDOWS.txt), [a publicação](docs/PUBLICACAO.md), [o guia de uso](docs/GUIA-DE-USO.md) e [o estado da entrega](docs/AUDITORIA-E-ENTREGA.md).
 
@@ -66,6 +71,8 @@ npm run release
 ```
 
 Os testes de integração usam PGlite, um motor PostgreSQL em WebAssembly. Não substituem a homologação na instalação PostgreSQL do cliente. Rust/Tauri e Java têm builds e testes próprios em `capture/` e `embedded/java/`.
+
+Para gerar os ZIPs de implantação após `npm run build` em uma máquina sem `SantaScan.exe`, execute `npm run release -- --server-only`. Essa opção permite omitir o ZIP portátil quando falta o executável. Os instaladores do servidor e os guias dos painéis continuam nos respectivos pacotes.
 
 O servidor inicia em `127.0.0.1:3000`; `/api/health` verifica o processo e `/api/ready` verifica o banco e a configuração de armazenamento. `npm run check:deployment -- https://santa-scan.vercel.app` consulta a publicação.
 

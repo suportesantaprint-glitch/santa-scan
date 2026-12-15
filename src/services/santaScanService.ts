@@ -110,16 +110,16 @@ export async function ensureUserAndWorkspaceBootstrap(user: User): Promise<{ pro
   return { profile, workspace };
 }
 
-export async function fetchWorkspaceData(workspaceId: string) {
-  const toMillis = (ts: unknown): number => {
-    if (!ts) return 0;
-    if (typeof ts === 'string') return Date.parse(ts) || 0;
-    if (typeof ts === 'object' && ts !== null && 'toMillis' in ts && typeof (ts as { toMillis: () => number }).toMillis === 'function') {
-      return (ts as { toMillis: () => number }).toMillis();
-    }
-    return 0;
-  };
+const toMillis = (ts: unknown): number => {
+  if (!ts) return 0;
+  if (typeof ts === 'string') return Date.parse(ts) || 0;
+  if (typeof ts === 'object' && ts !== null && 'toMillis' in ts && typeof (ts as { toMillis: () => number }).toMillis === 'function') {
+    return (ts as { toMillis: () => number }).toMillis();
+  }
+  return 0;
+};
 
+export async function fetchWorkspaceData(workspaceId: string) {
   const loadCol = async <T>(sub: string, maxItems = 100): Promise<T[]> => {
     const path = `workspaces/${workspaceId}/${sub}`;
     try {
@@ -160,22 +160,7 @@ export async function fetchWorkspaceData(workspaceId: string) {
     loadCol<WorkflowInstance>('workflowInstances', 100),
     loadCol<SignatureRequest>('signatureRequests', 100),
     loadCol<AuditLog>('auditLogs', 120),
-    (async (): Promise<WorkspaceNotification[]> => {
-      const userId = auth.currentUser?.uid;
-      if (!userId) return [];
-      const path = `workspaces/${workspaceId}/notifications`;
-      try {
-        const snap = await getDocs(query(
-          collection(db, path),
-          where('workspaceId', '==', workspaceId),
-          where('recipientId', '==', userId),
-          limit(100)
-        ));
-        return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as WorkspaceNotification);
-      } catch (error) {
-        handleFirestoreError(error, OperationType.LIST, path);
-      }
-    })(),
+    fetchUnreadNotifications(workspaceId, currentUserId),
     currentMembership,
   ]);
   if (!ownMembership.exists() || ownMembership.data()?.status !== 'ativo') throw new Error('Usuário sem acesso ativo a esta empresa.');
@@ -193,7 +178,6 @@ export async function fetchWorkspaceData(workspaceId: string) {
   workflowInstances.sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt));
   signatureRequests.sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt));
   auditLogs.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
-  notifications.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
 
   return {
     members,
@@ -207,6 +191,34 @@ export async function fetchWorkspaceData(workspaceId: string) {
     auditLogs,
     notifications,
   };
+}
+
+export async function fetchUnreadNotifications(workspaceId: string, userId: string): Promise<WorkspaceNotification[]> {
+  const path = `workspaces/${workspaceId}/notifications`;
+  if (!userId || auth.currentUser?.uid !== userId) return [];
+  try {
+    const snap = await getDocs(query(
+      collection(db, path),
+      where('workspaceId', '==', workspaceId),
+      where('recipientId', '==', userId),
+      where('read', '==', false),
+      limit(100)
+    ));
+    const notifications: WorkspaceNotification[] = snap.docs.map((d) => ({ ...d.data(), id: d.id }) as WorkspaceNotification);
+    return notifications.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchReceivedDocument(workspaceId: string, documentId: string): Promise<DocumentRecord> {
+  if (typeof documentId !== 'string' || !SCHEMA_LIMITS.ID_PATTERN.test(documentId) || documentId.length > SCHEMA_LIMITS.MAX_ID_LEN) {
+    throw new Error('Identificador de documento inválido.');
+  }
+  const result = await getDoc(doc(db, 'workspaces', workspaceId, 'documents', documentId));
+  const data = result.data() as Omit<DocumentRecord, 'id'> | undefined;
+  if (!result.exists() || data?.workspaceId !== workspaceId) throw new Error('Documento indisponível.');
+  return { ...data, id: result.id };
 }
 
 export async function markWorkspaceNotificationRead(params: {

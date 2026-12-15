@@ -1,9 +1,24 @@
-import { readdir, readFile, writeFile, copyFile, mkdir, stat } from 'node:fs/promises';
+import { readdir, readFile, writeFile, copyFile, mkdir, lstat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
 
 const root = new URL('../', import.meta.url);
 const output = new URL('release/', root);
+const serverOnly = process.argv.includes('--server-only');
+async function isFile(url) {
+  try { return (await lstat(url)).isFile(); }
+  catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+}
+function excluded(name) {
+  const lower = name.toLowerCase();
+  return ['node_modules', '.tools', 'bin', 'target', '.next', '.vercel', '.git', 'gen', 'out', 'build',
+    '.gradle', '.android', '.idea', '.cache', '.ds_store', '.npmrc', '.git-credentials', 'thumbs.db', 'cloudflare.config.ts', 'google-services.json',
+    'local.properties', 'gradle.properties', 'keystore.properties', 'key.properties', 'signing.properties'].includes(lower) ||
+    (lower.startsWith('.env') && lower !== '.env.example') ||
+    lower.includes('.local.') || /(?:credentials|secrets?|keystore|service[-_]?account)(?:[-_.].*)?\.(?:json|properties|xml|txt|yml|yaml)$/.test(lower) ||
+    ['secrets', 'credentials', 'keystore', 'keystores'].includes(lower) ||
+    /\.(?:apk|apks|aab|idsig|dex|keystore|jks|bks|ks|p12|p8|pem|key|pfx|dump|backup|bak|log|tmp|sqlite3?|db|tsbuildinfo)$/.test(lower);
+}
 await mkdir(output, { recursive: true });
 const crcTable = Array.from({ length: 256 }, (_, value) => {
   for (let i = 0; i < 8; i++) value = value & 1 ? 0xedb88320 ^ value >>> 1 : value >>> 1;
@@ -45,21 +60,23 @@ async function zip(fileName, entries) {
 await copyFile(new URL('docs/INSTALACAO-WINDOWS.txt', root), new URL('LEIA-ME.txt', output));
 await copyFile(new URL('docs/AUDITORIA-E-ENTREGA.md', root), new URL('AUDITORIA-E-ENTREGA.md', output));
 await copyFile(new URL('embedded/konica/README.md', root), new URL('LEIA-ME-KONICA.md', output));
-await zip('SantaScan-1.0.0-Windows-x64-Portatil.zip', [
-  ['SantaScan.exe', new URL('SantaScan.exe', output)],
-  ['SantaScan.exe.config', new URL('SantaScan.exe.config', output)],
-  ['LEIA-ME.txt', new URL('LEIA-ME.txt', output)],
-]);
+await copyFile(new URL('embedded/ricoh/LEIA-ME.txt', root), new URL('LEIA-ME-RICOH.txt', output));
+const launcher = new URL('SantaScan.exe', output);
+if (serverOnly && !await isFile(launcher)) {
+  console.log('SantaScan.exe ausente. O pacote portátil foi omitido.');
+} else {
+  await zip('SantaScan-1.0.0-Windows-x64-Portatil.zip', [
+    ['SantaScan.exe', launcher],
+    ['SantaScan.exe.config', new URL('SantaScan.exe.config', output)],
+    ['LEIA-ME.txt', new URL('LEIA-ME.txt', output)],
+  ]);
+}
 
 const projectEntries = [];
 const dirs = ['src', 'public', 'server', 'api', 'scripts', 'tests', 'desktop', 'docs', 'deploy', 'dist', 'build', '.github', 'capture', 'embedded', 'preview', 'functions/src'];
 async function walk(url, prefix) {
   for (const item of await readdir(url, { withFileTypes: true })) {
-    if (prefix !== '' && prefix !== 'build' && item.name === 'build') continue;
-    if (['node_modules', '.tools', 'bin', 'target', '.next', '.vercel', '.git', 'gen', 'out'].includes(item.name)) continue;
-    if (item.name.startsWith('.env') && item.name !== '.env.example') continue;
-    if (/(?:-credentials\.json|\.(?:pem|key|pfx|dump|backup))$/.test(item.name)) continue;
-    if (item.name === 'cloudflare.config.ts') continue;
+    if (excluded(item.name)) continue;
     const child = new URL(encodeURIComponent(item.name) + (item.isDirectory() ? '/' : ''), url);
     const path = `${prefix}/${item.name}`;
     if (item.isDirectory()) await walk(child, path);
@@ -74,27 +91,34 @@ for (const file of [
   'functions/package.json', 'functions/tsconfig.json',
 ]) {
   const url = new URL(file, root);
-  if (await stat(url).then(s => s.isFile()).catch(() => false)) projectEntries.push([`santa-scan/${file}`, url]);
+  if (await isFile(url)) projectEntries.push([`santa-scan/${file}`, url]);
 }
 await zip('SantaScan-1.0.0-Projeto-e-Servidor.zip', projectEntries);
 
 const serverEntries = projectEntries.filter(([name]) => ['build/', 'dist/', 'deploy/', 'docs/', 'embedded/konica/'].some(prefix => name.startsWith('santa-scan/' + prefix)) ||
-  ['README.md', 'package.json', 'package-lock.json', '.env.example', 'scripts/check-config.mjs', 'scripts/check-deployment.mjs'].some(file => name === `santa-scan/${file}`));
-await zip('SantaScan-1.0.0-Servidor-Windows.zip', serverEntries.map(([name, file]) => [name.replace(/^santa-scan\//, ''), file]));
-const konicaEntries = serverEntries.map(([name, file]) => [name.replace(/^santa-scan\//, ''), file]);
-konicaEntries.push(['InstalarServidor.cmd', new URL('deploy/windows/InstalarServidor.cmd', root)],
+  ['README.md', 'package.json', 'package-lock.json', '.env.example', 'scripts/check-config.mjs', 'scripts/check-deployment.mjs',
+    'embedded/ricoh/LEIA-ME.txt'].some(file => name === `santa-scan/${file}`))
+  .map(([name, file]) => [name.replace(/^santa-scan\//, ''), file]);
+await zip('SantaScan-1.0.0-Servidor-Windows.zip', serverEntries);
+const panelEntries = [...serverEntries,
+  ['InstalarServidor.cmd', new URL('deploy/windows/InstalarServidor.cmd', root)],
   ['InstalarServidor.ps1', new URL('deploy/windows/InstalarServidor.ps1', root)],
+  ['identidade/SantaScan.ico', new URL('public/SantaScan.ico', root)],
+  ['identidade/logo-original.png', new URL('public/santa-scan-logo.png', root)],
+];
+await zip('SantaScan-Konica-bizhub-0.1.1.zip', [...panelEntries,
   ['LEIA-ME-KONICA.md', new URL('embedded/konica/README.md', root)],
   ['HOMOLOGACAO.md', new URL('embedded/konica/HOMOLOGACAO.md', root)],
-  ['identidade/SantaScan.ico', new URL('public/SantaScan.ico', root)],
-  ['identidade/logo-original.png', new URL('public/santa-scan-logo.png', root)]);
-await zip('SantaScan-Konica-bizhub-0.1.1.zip', konicaEntries);
+]);
+await zip('SantaScan-Ricoh-MP501-0.1.0.zip', [...panelEntries,
+  ['LEIA-ME-RICOH.txt', new URL('embedded/ricoh/LEIA-ME.txt', root)],
+]);
 
 let checksums = '';
 for (const name of (await readdir(output)).sort()) {
-  if (name === 'SHA256SUMS.txt') continue;
+  if (name === 'SHA256SUMS.txt' || excluded(name)) continue;
   const url = new URL(encodeURIComponent(name), output);
-  if (!(await stat(url)).isFile()) continue;
+  if (!await isFile(url)) continue;
   checksums += `${createHash('sha256').update(await readFile(url)).digest('hex')}  ${name}\n`;
 }
 await writeFile(new URL('SHA256SUMS.txt', output), checksums);

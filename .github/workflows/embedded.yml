@@ -38,3 +38,21 @@ jobs:
           name: santa-embedded-java-core
           path: embedded/java/build/santa-embedded-core.jar
           if-no-files-found: error
+  ricoh-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare Android SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Compile and verify Ricoh test APK
+        run: bash embedded/ricoh/android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: santa-scan-ricoh-test-apk
+          path: release/SantaScan-Ricoh-MP501-0.1.0-teste.apk
+          if-no-files-found: error

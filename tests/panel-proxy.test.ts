@@ -15,7 +15,7 @@ async function call(path: string, body?: unknown, contentType?: string) {
   };
   const response: any = { statusCode: 0, setHeader: (name: string, value: any) => { responseHeaders[name] = value; }, end: () => {} };
   try {
-    await proxy({ url: path, method: body ? 'POST' : 'GET', body, headers: { 'content-type': contentType, cookie: 'private_other=do-not-forward; santa_panel=abc; santa_panel_login=csrf' } } as any, response);
+    await proxy({ url: path, method: body ? 'POST' : 'GET', body, headers: { 'content-type': contentType, cookie: 'private_other=do-not-forward; santa_panel=abc; santa_panel_login=csrf; santa_ricoh=123; santa_ricoh_login=def' } } as any, response);
     return { forwarded: forwarded!, responseHeaders, response };
   } finally { globalThis.fetch = previousFetch; }
 }
@@ -31,4 +31,18 @@ test('proxy do painel preserva formulário codificado, somente seus cookies e re
 test('alias /konica alcança a entrada do painel e APIs comuns não recebem cookies', async () => {
   assert.equal((await call('/konica')).forwarded.url, 'https://gateway.test/api/konica');
   const ordinary = await call('/api/health'); assert.equal((ordinary.forwarded.request.headers as Headers).has('cookie'), false); assert.equal(ordinary.responseHeaders['set-cookie'], undefined);
+});
+
+test('os dois atalhos da Ricoh encaminham apenas os cookies Ricoh e preservam o formulário de recebimento', async () => {
+  for (const entry of ['/ricoh', '/ricoh/', '/api/ricoh']) {
+    const { forwarded } = await call(entry);
+    assert.equal(forwarded.url, 'https://gateway.test/api/ricoh');
+    const headers = new Headers(forwarded.request.headers);
+    assert.equal(headers.get('cookie'), 'santa_ricoh=123; santa_ricoh_login=def');
+    assert.equal(headers.get('x-santa-panel-proxy'), 'vercel');
+  }
+  const fields = { csrf: 'efg', nonce: 'abc', meta_obs: 'Pedido n° 077 + 2' };
+  const result = await call('/api/ricoh/uploads/' + 'b'.repeat(43), fields, 'application/x-www-form-urlencoded');
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(String(result.forwarded.request.body))), fields);
+  assert.equal(new Headers((await call('/api/ricoh-other')).forwarded.request.headers).has('cookie'), false);
 });

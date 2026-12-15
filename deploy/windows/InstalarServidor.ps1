@@ -48,7 +48,7 @@ try {
         throw 'Clique com o botao direito em InstalarServidor.cmd e escolha Executar como administrador.'
     }
     if (Test-Path -LiteralPath (Join-Path $projectRoot '.env')) {
-        throw 'Ja existe .env; a configuracao foi preservada. Para atualizar, execute npm ci --omit=dev e npm run db:migrate. Consulte LEIA-ME-KONICA.md.'
+        throw 'Ja existe .env. A configuracao foi preservada. Para atualizar, siga o guia da Ricoh ou da Konica no pacote antes de executar npm ci --omit=dev e npm run db:migrate.'
     }
     Write-Host 'Instalando dependencias de producao...'
     & $npmCommand.Source ci --omit=dev --no-audit --no-fund
@@ -58,7 +58,7 @@ try {
     & $nodeCommand.Source (Join-Path $projectRoot 'build/cli/provision-company.js') --cnpj 18798287000102 --company 'Santa Print Comércio e Serviços Ltda' --username admin --name 'Administrador'
     if ($LASTEXITCODE -ne 0) { throw 'Nao foi possivel concluir o cadastro inicial. A configuracao do servidor foi preservada.' }
     Write-Host 'Servidor preparado. Configure o tunel e publique o gateway antes de usar as multifuncionais.'
-    Write-Host 'Guia: LEIA-ME-KONICA.md ou embedded/konica/README.md'
+    Write-Host 'Consulte LEIA-ME-RICOH.txt ou LEIA-ME-KONICA.md conforme o pacote. Os guias tambem ficam em embedded.'
     Read-Host 'Pressione Enter para fechar' | Out-Null
     exit 0
 } catch {

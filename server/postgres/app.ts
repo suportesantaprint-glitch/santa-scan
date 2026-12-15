@@ -10,14 +10,16 @@ import { constants } from 'node:fs';
 import { extractOcr } from '../ocr.ts';
 import multer from 'multer';
 import { installCapture } from './capture.ts';
-import { installKonica } from '../konica/app.ts';
+import { installPanel } from '../panel/app.ts';
 
 export function createPostgresApp(db: Database, origin: () => string = () => (process.env.PUBLIC_API_URL || `http://127.0.0.1:${process.env.PORT || 3000}`).replace(/\/+$/, '')) {
   const app = express(); app.disable('x-powered-by');
   app.use('/api', (_req, res, next) => { res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); next(); });
   app.use(express.json({ limit: '2mb' }));
-  installKonica(app, db, origin);
-  app.get(['/konica', '/konica/'], (_req, res) => { res.redirect(303, '/api/konica'); });
+  for (const vendor of ['konica', 'ricoh'] as const) {
+    installPanel(app, db, origin, vendor);
+    app.get('/' + vendor, (_req, res) => { res.redirect(303, '/api/' + vendor); });
+  }
   const authorize = (req: express.Request) => authenticate(db, (req.get('authorization') || '').replace(/^Bearer /, ''));
   app.get('/api/health', (_req, res) => { res.json({ ok: true, service: 'santa-scan-api', version: '1.0.0', database: 'postgresql' }); });
   app.get('/api/ready', asyncRoute(async (_req, res) => {
