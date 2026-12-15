@@ -87,6 +87,13 @@ test('PostgreSQL: empresa não lê dados ou cria usuários em outro cliente', as
   assert.equal((await get(`${base()}/loginAccounts/secret`, operatorToken)).status, 400);
   assert.equal((await post('/api/data/query', { path: `${base()}/documents`, filters: [] }, otherToken)).status, 403);
 });
+test('PostgreSQL: cadastro de conta exige administrador e valida campos antes de gravar', async () => {
+  const route = `/api/auth/accounts/${companyA}`;
+  const input = { username: 'teste_invalido', password, displayName: 'Teste', role: 'operador', department: { invalid: true } };
+  assert.equal((await post(route, input)).status, 400);
+  assert.equal((await post(route, { ...input, department: 'TI' }, operatorToken)).status, 403);
+  assert.equal((await db.query('SELECT id FROM santa_users WHERE company_id=$1 AND username=$2', [companyA, input.username])).rows.length, 0);
+});
 test('PostgreSQL: transação cria pasta válida e rejeita campos injetados', async () => {
   const folder = { workspaceId: companyA, name: 'Financeiro', parentId: '', department: 'Financeiro', retentionPolicyId: '', accessRoles: ['admin', 'gestor', 'operador', 'auditor'], ownerId: (await (await fetch(origin + '/api/auth/session', { headers: { Authorization: `Bearer ${operatorToken}` } })).json()).user.uid, createdAt: stamp, updatedAt: stamp };
   assert.equal((await commit([{ type: 'set', path: `${base()}/folders/folder_1`, data: folder }], operatorToken)).status, 200);

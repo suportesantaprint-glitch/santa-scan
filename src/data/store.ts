@@ -22,7 +22,7 @@ export class Timestamp {
 async function request(path: string, body: unknown) {
   const token = await auth.currentUser?.getIdToken();
   if (!token) throw new Error('É necessário entrar na empresa.');
-  const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
+  const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(30000) });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) { if (response.status === 401) setSession(null); throw new Error(payload.error || 'Não foi possível acessar o servidor.'); }
   return payload;

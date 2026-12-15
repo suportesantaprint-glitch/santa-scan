@@ -21,7 +21,8 @@
     "provision:company": "node build/cli/provision-company.js",
     "reset:password": "node build/cli/reset-password.js",
     "db:migrate": "node build/cli/migrate.js",
-    "db:check": "node build/cli/check-db.js"
+    "db:check": "node build/cli/check-db.js",
+    "ged:preflight": "node build/cli/ged-acl-preflight.js"
   },
   "dependencies": {
     "@google/genai": "^3.8.0",

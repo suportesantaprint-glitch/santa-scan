@@ -61,6 +61,11 @@ CREATE TABLE IF NOT EXISTS santa_uploads (
   file_name text NOT NULL, mime_type text NOT NULL, file_size bigint NOT NULL,
   expires_at timestamptz NOT NULL, used boolean NOT NULL DEFAULT false
 );
+-- Legacy tickets lacked session binding and must never be accepted after migration.
+ALTER TABLE santa_uploads ADD COLUMN IF NOT EXISTS session_hash text REFERENCES santa_sessions(token_hash) ON DELETE CASCADE;
+ALTER TABLE santa_uploads ADD COLUMN IF NOT EXISTS folder_id text;
+DELETE FROM santa_uploads WHERE session_hash IS NULL;
+CREATE INDEX IF NOT EXISTS santa_uploads_session ON santa_uploads(session_hash);
 CREATE TABLE IF NOT EXISTS santa_file_deletions (disk_name text PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS santa_devices (
   id text PRIMARY KEY, workspace_id text NOT NULL REFERENCES santa_companies(id), name text NOT NULL,

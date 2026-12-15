@@ -21,6 +21,7 @@ export async function uploadDocumentFile(params: {
   workspaceId: string;
   docId: string;
   versionNumber: number;
+  folderId?: string;
   file: Blob;
   fileName: string;
 }): Promise<string> {
@@ -32,7 +33,7 @@ export async function uploadDocumentFile(params: {
   const url = `/api/uploads/${encodeURIComponent(params.workspaceId)}/${encodeURIComponent(params.docId)}/${params.versionNumber}`;
   const authorization = await fetch(url, {
     method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fileName: params.fileName, fileSize: params.file.size, mimeType }),
+    body: JSON.stringify({ fileName: params.fileName, fileSize: params.file.size, mimeType, folderId: params.folderId }),
     signal: AbortSignal.timeout(30000),
   });
   const policy = await parseResponse<{ url: string; fields: Record<string, string>; storagePath: string }>(authorization);
@@ -41,7 +42,7 @@ export async function uploadDocumentFile(params: {
   form.append('file', params.file, params.fileName);
   try {
     const response = await fetch(policy.url, { method: 'POST', body: form, signal: AbortSignal.timeout(300000) });
-    if (!response.ok) throw new Error('Falha ao enviar o arquivo. Verifique CORS e permissões do Storage.');
+    if (!response.ok) throw new Error('Falha ao enviar o arquivo. Verifique as permissões de acesso e a conexão com o servidor.');
     return policy.storagePath;
   } catch (error) {
     await deleteUnreferencedUpload(policy.storagePath).catch(() => {});
@@ -56,7 +57,7 @@ export async function getDocumentFileUrl(params: {
 }): Promise<string> {
   const headers = await getAuthHeaders();
   const url = `/api/files/${encodeURIComponent(params.workspaceId)}/${encodeURIComponent(params.docId)}/${params.versionNumber}`;
-  const response = await fetch(url, { headers });
+  const response = await fetch(url, { headers, cache: 'no-store' });
   const result = await parseResponse<{ url: string }>(response);
   return result.url;
 }
@@ -94,7 +95,7 @@ export async function searchWorkspaceDocuments(params: {
 
   const response = await fetch(
     `/api/search/${encodeURIComponent(params.workspaceId)}?${queryParams}`,
-    { headers }
+    { headers, cache: 'no-store' }
   );
   return parseResponse<{ found: number; documents: DocumentRecord[] }>(response);
 }

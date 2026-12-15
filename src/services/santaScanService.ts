@@ -135,6 +135,9 @@ export async function fetchWorkspaceData(workspaceId: string) {
     }
   };
 
+  const currentUserId = auth.currentUser?.uid;
+  if (!currentUserId) throw new Error('Sessão expirada.');
+  const currentMembership = getDoc(doc(db, 'workspaces', workspaceId, 'members', currentUserId));
   const [
     members,
     folders,
@@ -146,9 +149,10 @@ export async function fetchWorkspaceData(workspaceId: string) {
     signatureRequests,
     auditLogs,
     notifications,
+    ownMembership,
   ] = await Promise.all([
     loadCol<WorkspaceMember>('members', 50),
-    loadCol<Folder>('folders', 100),
+    loadCol<Folder>('folders', 200),
     loadCol<RetentionPolicy>('retentionPolicies', 50),
     loadCol<DocumentType>('docTypes', 50),
     loadCol<DocumentRecord>('documents', 150),
@@ -172,7 +176,13 @@ export async function fetchWorkspaceData(workspaceId: string) {
         handleFirestoreError(error, OperationType.LIST, path);
       }
     })(),
+    currentMembership,
   ]);
+  if (!ownMembership.exists() || ownMembership.data()?.status !== 'ativo') throw new Error('Usuário sem acesso ativo a esta empresa.');
+  const ownRecord = { ...ownMembership.data(), id: ownMembership.id } as WorkspaceMember;
+  const ownIndex = members.findIndex(member => member.userId === currentUserId);
+  if (ownIndex === -1) members.push(ownRecord);
+  else members[ownIndex] = ownRecord;
 
   members.sort((a, b) => a.displayName.localeCompare(b.displayName));
   folders.sort((a, b) => a.name.localeCompare(b.name));
@@ -409,6 +419,7 @@ export async function createDocumentRecord(params: {
         workspaceId: params.workspaceId,
         docId,
         versionNumber: 1,
+        folderId: params.folderId,
         file: params.file,
         fileName: params.fileName,
       });
@@ -545,6 +556,7 @@ export async function checkinDocumentVersion(params: {
           workspaceId: params.workspaceId,
           docId: params.docRecord.id,
           versionNumber: nextVersion,
+          folderId: params.docRecord.folderId,
           file: params.newFile,
           fileName: params.newFileName,
         }))

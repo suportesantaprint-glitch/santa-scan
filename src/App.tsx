@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState, lazy, Suspense } from 'react';
+import React, { useCallback, useEffect, useRef, useState, lazy, Suspense } from 'react';
 import {
   User,
   onAuthStateChanged,
@@ -59,6 +59,8 @@ import { SantaScanLogo } from './components/SantaScanLogo';
 type NavTab = 'dashboard' | 'ged' | 'capture' | 'bpm' | 'sign' | 'governance' | 'account';
 
 function SantaScanWorkspace() {
+  const sessionEpoch = useRef(0);
+  const loadSequence = useRef(0);
   const [authReady, setAuthReady] = useState(false);
   const [sessionUser, setSessionUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
@@ -107,10 +109,21 @@ function SantaScanWorkspace() {
     }
   }, [darkMode]);
 
-  const loadAllWorkspaceData = useCallback(async (wsId: string) => {
+  const clearWorkspaceData = useCallback(() => {
+    setMembers([]); setFolders([]); setRetentionPolicies([]); setDocTypes([]);
+    setDocuments([]); setWorkflows([]); setWorkflowInstances([]); setSignatureRequests([]);
+    setAuditLogs([]); setNotifications([]); setSelectedDocId(null); setSelectedDocOverride(null);
+    setDocumentSearch(''); setMobileNavOpen(false);
+  }, []);
+
+  const loadAllWorkspaceData = useCallback(async (wsId: string, epoch: number) => {
+    if (sessionEpoch.current !== epoch) return;
+    const sequence = ++loadSequence.current;
+    const current = () => sessionEpoch.current === epoch && loadSequence.current === sequence;
     setLoadingData(true);
     try {
       const data = await fetchWorkspaceData(wsId);
+      if (!current()) return;
       setMembers(data.members);
       setFolders(data.folders);
       setRetentionPolicies(data.retentionPolicies);
@@ -121,36 +134,47 @@ function SantaScanWorkspace() {
       setSignatureRequests(data.signatureRequests);
       setAuditLogs(data.auditLogs);
       setNotifications(data.notifications);
+      // A refreshed authorization result supersedes any earlier search result.
+      setSelectedDocOverride(null);
+      setSelectedDocId(id => data.documents.some(doc => doc.id === id) ? id : null);
+    } catch (err) {
+      if (!current()) return;
+      clearWorkspaceData();
+      setProfile(null); setWorkspace(null);
+      setAuthError(err instanceof Error ? err.message : 'Não foi possível validar o acesso ao workspace.');
+      throw err;
     } finally {
-      setLoadingData(false);
+      if (current()) setLoadingData(false);
     }
-  }, []);
+  }, [clearWorkspaceData]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
+      const epoch = ++sessionEpoch.current;
+      ++loadSequence.current;
+      clearWorkspaceData();
+      setProfile(null); setWorkspace(null); setAuthError(null);
+      setLoadingData(false); setSeeding(false); setPageError(''); if (!user) setActiveTab('dashboard');
       setSessionUser(user);
       setAuthReady(true);
-      if (user) {
-        try {
-          const boot = await ensureUserAndWorkspaceBootstrap(user);
-          setProfile(boot.profile);
-          setWorkspace(boot.workspace);
-          await loadAllWorkspaceData(boot.workspace.id);
-        } catch (err) {
-          setAuthError(
-            err instanceof Error ? err.message : 'Erro ao inicializar workspace.'
-          );
-        }
-      } else {
-        setProfile(null);
-        setWorkspace(null);
-        setMembers([]); setFolders([]); setDocuments([]); setDocTypes([]); setRetentionPolicies([]);
-        setWorkflows([]); setWorkflowInstances([]); setSignatureRequests([]); setAuditLogs([]); setNotifications([]);
+      if (!user) return;
+      try {
+        const boot = await ensureUserAndWorkspaceBootstrap(user);
+        if (sessionEpoch.current !== epoch || auth.currentUser?.uid !== user.uid) return;
+        setProfile(boot.profile);
+        setWorkspace(boot.workspace);
+        await loadAllWorkspaceData(boot.workspace.id, epoch);
+      } catch (err) {
+        if (sessionEpoch.current !== epoch) return;
+        clearWorkspaceData();
+        setProfile(null); setWorkspace(null);
+        setAuthError(err instanceof Error ? err.message : 'Erro ao inicializar workspace.');
       }
     });
-    return unsub;
-  }, [loadAllWorkspaceData]);
+    return () => { ++sessionEpoch.current; ++loadSequence.current; unsub(); };
+  }, [clearWorkspaceData, loadAllWorkspaceData]);
 
+  const epoch = sessionEpoch.current;
   const handleLogin = async (credentials: { cnpj: string; username: string; password: string }) => {
     setAuthLoading(true);
     setAuthError(null);
@@ -179,10 +203,10 @@ function SantaScanWorkspace() {
         userName: profile.displayName,
         userEmail: sessionUser.email || 'usuario@santascan.local',
       });
-      await loadAllWorkspaceData(workspace.id);
-    } catch (err) { setPageError(err instanceof Error ? err.message : 'Não foi possível carregar os exemplos.');
+      await loadAllWorkspaceData(workspace.id, epoch);
+    } catch (err) { if (sessionEpoch.current === epoch) setPageError(err instanceof Error ? err.message : 'Não foi possível carregar os exemplos.');
     } finally {
-      setSeeding(false);
+      if (sessionEpoch.current === epoch) setSeeding(false);
     }
   };
 
@@ -223,12 +247,13 @@ function SantaScanWorkspace() {
 
   const currentMember = members.find((m) => m.userId === sessionUser.uid);
   const isAdmin =
-    currentMember?.status === 'ativo' && (currentMember.role === 'admin' || workspace.ownerId === sessionUser.uid);
+    currentMember?.status === 'ativo' && currentMember.role === 'admin';
 
   const selectedDoc =
     documents.find((d) => d.id === selectedDocId) ||
     (selectedDocOverride?.id === selectedDocId ? selectedDocOverride : null);
   const handleSelectDocument = (doc: DocumentRecord) => {
+    if (sessionEpoch.current !== epoch || doc.workspaceId !== workspace.id) return;
     setSelectedDocId(doc.id);
     setSelectedDocOverride(doc);
   };
@@ -301,6 +326,8 @@ function SantaScanWorkspace() {
 
               {activeTab === 'ged' && (
                 <GedView
+                  key={workspace.id}
+                  isAdmin={isAdmin}
                   initialSearch={documentSearch}
                   workspaceId={workspace.id}
                   folders={folders}
@@ -311,7 +338,7 @@ function SantaScanWorkspace() {
                   currentUserName={profile.displayName}
                   onSelectDocument={handleSelectDocument}
                   onGoToCapture={() => setActiveTab('capture')}
-                  onRefresh={() => loadAllWorkspaceData(workspace.id)}
+                  onRefresh={() => loadAllWorkspaceData(workspace.id, epoch)}
                 />
               )}
 
@@ -325,7 +352,7 @@ function SantaScanWorkspace() {
                   retentionPolicies={retentionPolicies}
                   currentUserId={sessionUser.uid}
                   currentUserName={profile.displayName}
-                  onRefresh={() => loadAllWorkspaceData(workspace.id)}
+                  onRefresh={() => loadAllWorkspaceData(workspace.id, epoch)}
                   onGoToGed={() => setActiveTab('ged')}
                 />
               )}
@@ -343,7 +370,7 @@ function SantaScanWorkspace() {
                   isAdmin={isAdmin}
                   members={members}
                   notifications={notifications}
-                  onRefresh={() => loadAllWorkspaceData(workspace.id)}
+                  onRefresh={() => loadAllWorkspaceData(workspace.id, epoch)}
                   onSelectDocument={handleSelectDocument}
                 />
               )}
@@ -356,7 +383,7 @@ function SantaScanWorkspace() {
                   currentUserId={sessionUser.uid}
                   currentUserName={profile.displayName}
                   currentUserEmail={sessionUser.email || 'usuario@santascan.local'}
-                  onRefresh={() => loadAllWorkspaceData(workspace.id)}
+                  onRefresh={() => loadAllWorkspaceData(workspace.id, epoch)}
                   onSelectDocument={handleSelectDocument}
                 />
               )}
@@ -374,7 +401,7 @@ function SantaScanWorkspace() {
                   currentUserId={sessionUser.uid}
                   currentUserName={profile.displayName}
                   isAdmin={isAdmin}
-                  onRefresh={() => loadAllWorkspaceData(workspace.id)}
+                  onRefresh={() => loadAllWorkspaceData(workspace.id, epoch)}
                 />
               )}
               </Suspense>
@@ -384,7 +411,9 @@ function SantaScanWorkspace() {
       </div>
 
       {selectedDoc && (
+        <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-slate-950/50 text-white">Carregando documento...</div>}>
         <DocumentDetailModal
+          key={workspace.id + ':' + selectedDoc.id + ':' + sessionUser.uid}
           workspaceId={workspace.id}
           docRecord={selectedDoc}
           docTypes={docTypes}
@@ -394,8 +423,9 @@ function SantaScanWorkspace() {
           currentUserEmail={sessionUser.email || 'usuario@santascan.local'}
           isAdmin={isAdmin}
           onClose={() => setSelectedDocId(null)}
-          onRefresh={() => loadAllWorkspaceData(workspace.id)}
+          onRefresh={() => loadAllWorkspaceData(workspace.id, epoch)}
         />
+        </Suspense>
       )}
     </div>
   );

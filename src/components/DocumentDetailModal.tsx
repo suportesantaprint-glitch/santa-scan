@@ -38,7 +38,6 @@ import {
   computeSha256Hex,
   formatBytes,
   formatTimestamp,
-  getLocalBlob,
 } from '../utils/blobStore';
 import { getDocumentFileUrl } from '../services/fileService';
 import { ReadingReceipts } from './ReadingReceipts';
@@ -138,7 +137,7 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
                 docId: docRecord.id,
                 versionNumber: docRecord.version,
               })
-            : getLocalBlob(docRecord.sha256),
+            : Promise.resolve(null),
           fetchDocumentDetails(workspaceId, docRecord.id),
         ]);
         if (!active) return;
@@ -566,6 +565,7 @@ export const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
                       <FileText className="w-6 h-6 text-blue-700 dark:text-blue-400 shrink-0" />
                     </div>
 
+                    {!docRecord.storagePath && <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200 p-3 text-xs">Arquivo legado sem armazenamento central. A prévia local não é autorizada pelo GED. Solicite a recuperação administrativa a partir do dispositivo original; nenhum arquivo local foi excluído.</p>}
                     {docRecord.summary && (
                       <div className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
                         {docRecord.summary}

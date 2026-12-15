@@ -16,6 +16,10 @@ test('document previews restrict local formats and executable URL schemes', () =
   assert.equal(isSafeFileUrl('https://storage.example.test/file'), true);
   assert.equal(isSafeFileUrl('https://user:pass@example.test/file'), false);
   assert.equal(isSafeFileUrl('http://example.test/file'), false);
+  assert.equal(isSafeFileUrl('http://127.0.0.1:3000/file', 'http://127.0.0.1:3000'), true);
+  assert.equal(isSafeFileUrl('http://127.0.0.1:3001/file', 'http://127.0.0.1:3000'), false);
+  assert.equal(isSafeFileUrl('http://127.0.0.1:3000/file', 'https://santa-scan.test'), false);
+  assert.equal(isSafeFileUrl('http://192.168.1.2/file', 'http://192.168.1.2'), false);
   assert.equal(isSafeFileUrl('javascript:alert(1)'), false);
   assert.equal(isSafePreviewUrl('data:image/png;base64,AA==','image/png'), true);
   assert.equal(isSafePreviewUrl('data:text/html;base64,AA==','application/pdf'), false);

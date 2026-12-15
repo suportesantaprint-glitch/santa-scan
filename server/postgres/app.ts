@@ -2,7 +2,8 @@ import express from 'express';
 import type { Database } from './db.ts';
 import { fail, HttpError } from './db.ts';
 import { authenticate, login, provision, tokenHash, updatePassword, audit, type Actor } from './accounts.ts';
-import { commitRecords, getRecord, queryRecords, recordPath } from './records.ts';
+import { commitRecords, getRecord, queryRecords, folderAccessSql, updateFolderAccess } from './records.ts';
+import { inspectGedAcl } from '../gedAclPreflight.ts';
 import { asyncRoute, installFiles, ocrFile, deleteQueuedFiles, fileRoot } from './files.ts';
 import { access, mkdir } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -68,15 +69,28 @@ export function createPostgresApp(db: Database, origin: () => string = () => (pr
     const file = body.storagePath ? await ocrFile(db, actor, body.storagePath) : undefined;
     res.json(await extractOcr({ fileName: body.fileName, ...file, textContent: typeof body.textContent === 'string' ? body.textContent.slice(0, 30000) : undefined, availableDocTypes: Array.isArray(body.availableDocTypes) ? body.availableDocTypes.slice(0, 50) : [] }));
   }));
+  app.get('/api/ged/:workspaceId/preflight', asyncRoute(async (req, res) => {
+    const actor = await authorize(req);
+    if (actor.workspaceId !== req.params.workspaceId || actor.role !== 'admin') fail(403, 'Acesso administrativo obrigatório.');
+    res.json(await inspectGedAcl(db, actor.workspaceId));
+  }));
+  app.patch('/api/ged/:workspaceId/folders/:folderId/access', asyncRoute(async (req, res) => {
+    const actor = await authorize(req);
+    if (actor.workspaceId !== req.params.workspaceId || actor.role !== 'admin') fail(403, 'Acesso administrativo obrigatório.');
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(req.params.folderId)) fail(400, 'Pasta inválida.');
+    const { accessRoles, expectedRoles } = req.body || {};
+    await updateFolderAccess(db, actor, req.params.folderId, accessRoles, expectedRoles);
+    res.json({ updated: true });
+  }));
   app.get('/api/search/:workspaceId', asyncRoute(async (req, res) => {
     const actor = await authorize(req); if (req.params.workspaceId !== actor.workspaceId) fail(403, 'Empresa não autorizada.');
     const q = String(req.query.q || '*').slice(0, 200).trim(), page = Math.max(1, Math.min(10000, Math.floor(Number(req.query.page) || 1))), perPage = Math.max(1, Math.min(50, Math.floor(Number(req.query.perPage) || 20)));
-    const values: any[] = [actor.workspaceId], clauses = ["workspace_id=$1", "kind='documents'"];
+    const values: unknown[] = [actor.workspaceId, actor.role], clauses = ["r.workspace_id=$1", "r.kind='documents'", folderAccessSql('r.workspace_id', "r.data->>'folderId'", '$2')];
     if (q && q !== '*') { values.push(q, `%${q.replace(/[\\%_]/g, '\\$&')}%`); clauses.push(`(search_text @@ plainto_tsquery('portuguese',$${values.length - 1}) OR data::text ILIKE $${values.length})`); }
     for (const key of ['status', 'docTypeId', 'folderId']) if (req.query[key]) { values.push(key, String(req.query[key]).slice(0, 128)); clauses.push(`data->>$${values.length - 1}=$${values.length}`); }
     if (req.query.onlyCheckedOut === 'true') clauses.push("coalesce(data->>'checkedOutBy','')<>''");
-    const where = clauses.join(' AND '), count = await db.query(`SELECT count(*)::integer AS found FROM santa_records WHERE ${where}`, values);
-    const docs = await db.query(`SELECT record_id,data FROM santa_records WHERE ${where} ORDER BY updated_at DESC,path LIMIT $${values.length + 1} OFFSET $${values.length + 2}`, [...values, perPage, (page - 1) * perPage]);
+    const where = clauses.join(' AND '), count = await db.query(`SELECT count(*)::integer AS found FROM santa_records r WHERE ${where}`, values);
+    const docs = await db.query(`SELECT record_id,data FROM santa_records r WHERE ${where} ORDER BY updated_at DESC,path LIMIT $${values.length + 1} OFFSET $${values.length + 2}`, [...values, perPage, (page - 1) * perPage]);
     res.json({ found: count.rows[0].found, page, perPage, documents: docs.rows.map((r) => ({ ...r.data, id: r.record_id })) });
   }));
   app.post('/api/functions/reindexWorkspaceDocuments', asyncRoute(async (req, res) => {
@@ -89,13 +103,16 @@ export function createPostgresApp(db: Database, origin: () => string = () => (pr
     if (actor.role !== 'admin' || workspaceId !== actor.workspaceId || !/^[\w-]{1,128}$/.test(docId)) fail(403, 'Expurgo não autorizado.');
     await db.transaction(async (client) => {
       await client.query('SELECT id FROM santa_companies WHERE id=$1 FOR UPDATE', [workspaceId]);
-      const path = `workspaces/${workspaceId}/documents/${docId}`, document = await getRecord(client, actor, path);
+      const fresh = await authenticate(client, (req.get('authorization') || '').replace(/^Bearer /, ''));
+      if (fresh.role !== 'admin' || fresh.workspaceId !== workspaceId) fail(403, 'Expurgo não autorizado.');
+      const path = `workspaces/${workspaceId}/documents/${docId}`, document = await getRecord(client, fresh, path);
       if (document?.status !== 'expurgo_pendente') fail(409, 'Documento não aguarda expurgo.');
       const files = await client.query('SELECT disk_name FROM santa_files WHERE workspace_id=$1 AND doc_id=$2 FOR UPDATE', [workspaceId, docId]);
       for (const file of files.rows) await client.query('INSERT INTO santa_file_deletions(disk_name) VALUES($1) ON CONFLICT DO NOTHING', [file.disk_name]);
+      await client.query('DELETE FROM santa_uploads WHERE workspace_id=$1 AND doc_id=$2', [workspaceId, docId]);
       await client.query('DELETE FROM santa_files WHERE workspace_id=$1 AND doc_id=$2', [workspaceId, docId]);
       await client.query('DELETE FROM santa_records WHERE workspace_id=$1 AND (path=$2 OR collection_path=$3 OR collection_path=$4)', [workspaceId, path, `${path}/versions`, `${path}/comments`]);
-      await audit(client, actor, 'EXPURGO_APROVADO_E_EXECUTADO', docId, document.title);
+      await audit(client, fresh, 'EXPURGO_APROVADO_E_EXECUTADO', docId, document.title);
     });
     await deleteQueuedFiles(db); res.json({ data: { deleted: true } });
   }));
