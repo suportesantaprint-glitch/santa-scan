@@ -118,11 +118,11 @@ class RicohPanel {
     return { status: response.status, headers: response.headers, html: await response.text() };
   }
 
-  async login(username = 'operador') {
+  async login(username = 'operador', company = cnpj) {
     const entry = await this.request('/api/ricoh');
     assert.equal(entry.status, 200);
     assert.ok(this.cookies.has('santa_ricoh_login'));
-    const result = await this.request('/api/ricoh/login', new URLSearchParams({ cnpj, username, password, csrf: csrf(entry.html) }));
+    const result = await this.request('/api/ricoh/login', new URLSearchParams({ cnpj: company, username, password, csrf: csrf(entry.html) }));
     assert.equal(result.status, 303);
     assert.ok(this.cookies.has('santa_ricoh'));
     assert.equal((await this.request('/api/konica/home')).status, 401);
@@ -138,6 +138,15 @@ class RicohPanel {
     return this.request(action(html), new URLSearchParams({ nonce: nonce(html), csrf: csrf(html), ...fields }));
   }
 }
+
+test('Ricoh aceita o mesmo usuário com CNPJ digitado, pontuado ou parcialmente formatado, sem JavaScript', async () => {
+  for (const value of [cnpj, '18.798.287/0001-02', '18798287/0001-02']) {
+    const panel = new RicohPanel();
+    await panel.login('operador', value);
+    assert.equal((await panel.request('/api/ricoh/home')).status, 200);
+    await panel.request('/api/ricoh');
+  }
+});
 
 test('Ricoh MP 501 abre pelo atalho, oferece ajuda e aceita PDF sem transferir o ticket para a Konica', async () => {
   const panel = new RicohPanel();

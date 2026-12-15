@@ -8,6 +8,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { SantaScanLogo } from './SantaScanLogo';
+import { formatCnpj } from './WorkspaceUi';
 
 interface LoginScreenProps {
   onLogin: (credentials: { cnpj: string; username: string; password: string }) => Promise<void>;
@@ -120,7 +121,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <label className="block text-sm text-slate-700 dark:text-slate-300">
                 CNPJ da empresa
                 <input name="organization" type="text" autoComplete="organization" required maxLength={18}
-                  value={cnpj} onChange={(e) => setCnpj(e.target.value.toUpperCase())}
+                  value={cnpj}
+                  onChange={({ currentTarget }) => {
+                    const value = currentTarget.value;
+                    setCnpj(currentTarget.selectionStart === value.length ? formatCnpj(value) : value);
+                  }}
+                  onBlur={({ currentTarget }) => setCnpj(formatCnpj(currentTarget.value))}
                   placeholder="00.000.000/0000-00" disabled={loading}
                   className="mt-1 w-full px-3 py-2.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800" />
               </label>
