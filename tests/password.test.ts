@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { accountId, hashPassword, normalizeCnpj, normalizeUsername, verifyPassword } from '../server/password.ts';
 
 test('CNPJ normaliza a empresa e verifica os dígitos', () => {
-  assert.equal(normalizeCnpj('18.798.287/0001-02'), '18798287000102');
+  for (const input of ['18.798.287/0001-02', '18798287000102', '18798287/0001-02', '18 798 287 0001 02']) {
+    assert.equal(normalizeCnpj(input), '18798287000102');
+  }
   assert.equal(normalizeCnpj('11.222.333/0001-81'), '11222333000181');
   assert.equal(normalizeCnpj('12.ABC.345/01DE-35'), '12ABC34501DE35');
   for (const invalid of ['00000000000000', '18.798.287/0001-03', 'x', null]) assert.equal(normalizeCnpj(invalid), '');

@@ -1,5 +1,20 @@
 (function () {
   'use strict';
+  var cnpj = document.querySelector('body.ricoh input[name="cnpj"]');
+  if (cnpj) {
+    // Use ES5 on the MP 501. Do not move the cursor while editing the middle.
+    var formatCompany = function (event) {
+      if (event && (event.isComposing || (event.type === 'input' &&
+          typeof cnpj.selectionStart === 'number' && cnpj.selectionStart !== cnpj.value.length))) return;
+      var clean = cnpj.value.replace(/[.\/\s-]/g, '');
+      if (!/^[A-Za-z0-9]{12}[0-9]{2}$/.test(clean)) return;
+      var formatted = clean.toUpperCase().replace(/^(.{2})(.{3})(.{3})(.{4})(.{2})$/, '$1.$2.$3/$4-$5');
+      if (cnpj.value !== formatted) cnpj.value = formatted;
+    };
+    cnpj.oninput = formatCompany;
+    cnpj.onblur = formatCompany;
+    formatCompany();
+  }
   var forms = document.getElementsByTagName('form');
   for (var i = 0; i < forms.length; i++) {
     forms[i].onsubmit = function () {

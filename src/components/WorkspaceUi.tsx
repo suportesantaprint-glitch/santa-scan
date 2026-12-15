@@ -12,8 +12,10 @@ export const roleDescriptions: Record<UserRole, string> = {
   auditor: 'Consulta documentos e histórico, sem alterar os registros.',
 };
 export function formatCnpj(value: string) {
-  const clean = value.replace(/[^a-zA-Z0-9]/g, '');
-  return clean.length === 14 ? clean.replace(/(.{2})(.{3})(.{3})(.{4})(.{2})/, '$1.$2.$3/$4-$5') : value;
+  const clean = value.replace(/[.\/\s-]/g, '');
+  return /^[A-Za-z0-9]{12}[0-9]{2}$/.test(clean)
+    ? clean.toUpperCase().replace(/^(.{2})(.{3})(.{3})(.{4})(.{2})$/, '$1.$2.$3/$4-$5')
+    : value;
 }
 export function PageHeading({ eyebrow, title, description, action }: {
   eyebrow?: string; title: string; description: string; action?: React.ReactNode;
