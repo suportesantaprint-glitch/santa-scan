@@ -2,11 +2,15 @@ import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import { getFunctions } from 'firebase/functions';
-import firebaseConfig from '../firebase-applet-config.json';
+import legacyFirebaseConfig from '../firebase-applet-config.json';
+import { resolveWebConfig, emailAuthEnabled } from './utils/firebaseConfig';
+
+const firebaseConfig = resolveWebConfig(legacyFirebaseConfig, import.meta.env.VITE_FIREBASE_WEB_CONFIG);
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+export const isEmailAuthEnabled = emailAuthEnabled(firebaseConfig);
 export const functions = getFunctions(app, 'us-central1');
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });

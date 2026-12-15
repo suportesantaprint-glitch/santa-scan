@@ -467,3 +467,48 @@ test('GED preflight is admin-only, aggregate-only and read-only', async () => {
     await record.delete();
   }
 });
+
+test('Firebase email lifecycle: registration, verification gate, verification link and password reset', async () => {
+  const email='email_lifecycle@example.test',initial='Synthetic-password-123',next='Synthetic-password-456';
+  const identity='http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:';
+  const request=async(action:string,body:Record<string,unknown>)=>{
+    const response=await fetch(identity+action+'?key=fake-key',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+    });
+    return {status:response.status,data:await response.json() as Record<string,unknown>};
+  };
+  async function codeFor(requestType:string){
+    const response=await fetch('http://127.0.0.1:9099/emulator/v1/projects/'+projectId+'/oobCodes');
+    assert.equal(response.status,200);
+    const {oobCodes}=await response.json() as {oobCodes:{email:string;requestType:string;oobCode:string}[]};
+    const codes=oobCodes.filter(x=>x.email===email&&x.requestType===requestType);
+    assert.ok(codes.length>0,'Emulator did not issue the requested code');
+    return codes.at(-1)!.oobCode;
+  }
+  const signup=await request('signUp',{email,password:initial,returnSecureToken:true});
+  assert.equal(signup.status,200);
+  assert.equal(typeof signup.data.idToken,'string');
+  const uid=String(signup.data.localId);
+  const member=db.doc('workspaces/'+workspace+'/members/'+uid);
+  await member.set({workspaceId:workspace,userId:uid,status:'ativo',role:'operador'});
+  const library=base+'/api/ged/'+workspace+'/library';
+  try{
+    assert.equal((await fetch(library,{headers:auth(String(signup.data.idToken))})).status,403);
+    assert.equal((await request('sendOobCode',{requestType:'VERIFY_EMAIL',idToken:signup.data.idToken})).status,200);
+    const verifyCode=await codeFor('VERIFY_EMAIL');
+    assert.equal((await request('update',{oobCode:verifyCode})).status,200);
+    assert.equal((await getAuth(app).getUser(uid)).emailVerified,true);
+    const verified=await request('signInWithPassword',{email,password:initial,returnSecureToken:true});
+    assert.equal(verified.status,200);
+    assert.equal((await fetch(library,{headers:auth(String(verified.data.idToken))})).status,200);
+    assert.equal((await request('sendOobCode',{requestType:'PASSWORD_RESET',email})).status,200);
+    const resetCode=await codeFor('PASSWORD_RESET');
+    assert.equal((await request('resetPassword',{oobCode:resetCode,newPassword:next})).status,200);
+    assert.equal((await request('signInWithPassword',{email,password:initial,returnSecureToken:true})).status,400);
+    const reset=await request('signInWithPassword',{email,password:next,returnSecureToken:true});
+    assert.equal(reset.status,200);
+    assert.equal((await fetch(library,{headers:auth(String(reset.data.idToken))})).status,200);
+    await member.update({status:'suspenso'});
+    assert.equal((await fetch(library,{headers:auth(String(reset.data.idToken))})).status,403);
+  }finally{await member.delete();await getAuth(app).deleteUser(uid);}
+});

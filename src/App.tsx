@@ -40,6 +40,8 @@ import {
 import { seedCorporateWorkspace } from './services/seedService';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginScreen } from './components/LoginScreen';
+import { VerifyEmailScreen } from './components/VerifyEmailScreen';
+import { authErrorMessage } from './utils/authErrors';
 import { DashboardView } from './components/DashboardView';
 import { GedView } from './components/GedView';
 import { CaptureOcrView } from './components/CaptureOcrView';
@@ -141,7 +143,7 @@ function SantaScanWorkspace() {
       setLoadingData(false); setSeeding(false); setActiveTab('dashboard');
       setFirebaseUser(user);
       setAuthReady(true);
-      if (!user) return;
+      if (!user?.emailVerified) return;
       try {
         const boot = await ensureUserAndWorkspaceBootstrap(user);
         if (sessionEpoch.current !== epoch || auth.currentUser?.uid !== user.uid) return;
@@ -166,7 +168,7 @@ function SantaScanWorkspace() {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
       setAuthError(
-        err instanceof Error ? err.message : 'Não foi possível concluir o login Google.'
+        authErrorMessage(err)
       );
     } finally {
       setAuthLoading(false);
@@ -205,6 +207,10 @@ function SantaScanWorkspace() {
     return (
       <LoginScreen onLogin={handleLogin} loading={authLoading} error={authError} />
     );
+  }
+
+  if (!firebaseUser.emailVerified) {
+    return <VerifyEmailScreen key={firebaseUser.uid} user={firebaseUser} />;
   }
 
   if (!workspace || !profile) {
