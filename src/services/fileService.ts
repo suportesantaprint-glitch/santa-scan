@@ -21,6 +21,7 @@ export async function uploadDocumentFile(params: {
   workspaceId: string;
   docId: string;
   versionNumber: number;
+  folderId: string;
   file: Blob;
   fileName: string;
 }): Promise<string> {
@@ -28,7 +29,7 @@ export async function uploadDocumentFile(params: {
   const form = new FormData();
   form.append('file', params.file, params.fileName);
   const url = `/api/files/${encodeURIComponent(params.workspaceId)}/${encodeURIComponent(params.docId)}/${params.versionNumber}`;
-  const response = await fetch(url, { method: 'POST', headers, body: form });
+  const response = await fetch(url, { method: 'POST', headers: { ...headers, 'X-Folder-Id': params.folderId }, body: form });
   const result = await parseResponse<{ storagePath: string }>(response);
   return result.storagePath;
 }

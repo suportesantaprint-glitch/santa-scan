@@ -85,6 +85,63 @@ service cloud.firestore {
     }
 
     // =========================================================================
+
+    // The caller supplies a role already resolved from an active workspace member.
+    function rootFolderAllows(workspaceId, folderId, role) {
+      let folder = get(/databases/$(database)/documents/workspaces/$(workspaceId)/folders/$(folderId)).data;
+      return folder.workspaceId == workspaceId && folder.get('parentId', '') == '' &&
+        (role == 'admin' || role in folder.accessRoles);
+    }
+
+    function folderAccessForRole(workspaceId, folderId, role) {
+      let folder = get(/databases/$(database)/documents/workspaces/$(workspaceId)/folders/$(folderId)).data;
+      let parentId = folder.get('parentId', '');
+      return folder.workspaceId == workspaceId && (role == 'admin' ||
+        (role in folder.accessRoles && (parentId == '' ||
+          (isValidId(parentId) && parentId != folderId && rootFolderAllows(workspaceId, parentId, role)))));
+    }
+
+    function canCreateFolderUnder(workspaceId, folderId, parentId) {
+      return parentId == '' || (isValidId(parentId) && parentId != folderId &&
+        rootFolderAllows(workspaceId, parentId, get(memberPath(workspaceId, request.auth.uid)).data.role));
+    }
+
+    function folderAccess(workspaceId, folderId) {
+      let member = get(memberPath(workspaceId, request.auth.uid)).data;
+      return isVerified() && member.status == 'ativo' &&
+        isValidId(folderId) && folderAccessForRole(workspaceId, folderId, member.role);
+    }
+
+    // Read the membership once and validate both source and destination when moving.
+    function canUpdateDocument(workspaceId, before, after) {
+      let member = get(memberPath(workspaceId, request.auth.uid)).data;
+      let role = member.role;
+      let changed = after.diff(before).affectedKeys();
+      return isVerified() && member.status == 'ativo' &&
+        role in ['admin', 'gestor', 'operador'] &&
+        folderAccessForRole(workspaceId, before.folderId, role) &&
+        (after.folderId == before.folderId ||
+          (role == 'admin' && folderAccessForRole(workspaceId, after.folderId, role))) &&
+        (before.status != 'expurgo' || role == 'admin') &&
+        (
+          (before.checkedOutBy == '' && after.checkedOutBy == request.auth.uid &&
+            changed.hasOnly(['checkedOutBy', 'checkedOutByName', 'updatedAt'])) ||
+          ((before.checkedOutBy == '' || before.checkedOutBy == request.auth.uid || role in ['admin', 'gestor']) &&
+            changed.hasOnly(['folderId', 'docTypeId', 'docTypeName', 'title', 'fileName', 'mimeType', 'fileSize', 'ocrText', 'summary', 'metadata', 'tags', 'version', 'status', 'checkedOutBy', 'checkedOutByName', 'retentionUntil', 'signatureStatus', 'sha256', 'storagePath', 'updatedAt'])) ||
+          changed.hasOnly(['status', 'signatureStatus', 'updatedAt'])
+        );
+    }
+
+    function documentAccess(workspaceId, docId) {
+      let path = /databases/$(database)/documents/workspaces/$(workspaceId)/documents/$(docId);
+      return isValidId(docId) && exists(path) && get(path).data.workspaceId == workspaceId && folderAccess(workspaceId, get(path).data.folderId);
+    }
+
+    function documentAccessAfter(workspaceId, docId) {
+      let path = /databases/$(database)/documents/workspaces/$(workspaceId)/documents/$(docId);
+      return isValidId(docId) && existsAfter(path) && getAfter(path).data.workspaceId == workspaceId && folderAccess(workspaceId, getAfter(path).data.folderId);
+    }
+
     // Validation Blueprints (Pillar 2)
     // =========================================================================
     function isValidUserProfile(data) {
@@ -149,7 +206,7 @@ service cloud.firestore {
         data.accessRoles is list &&
         data.accessRoles.size() >= 1 &&
         data.accessRoles.size() <= 4 &&
-        data.accessRoles[0] is string &&
+        data.accessRoles.hasOnly(['admin', 'gestor', 'operador', 'auditor']) &&
         isValidId(data.ownerId) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -432,24 +489,25 @@ service cloud.firestore {
 
       // Folders (GED Taxonomy)
       match /folders/{folderId} {
-        allow get: if isValidId(workspaceId) && isValidId(folderId) && isWorkspaceMember(workspaceId);
-        allow list: if isVerified() && resource.data.workspaceId == workspaceId && isWorkspaceMember(workspaceId);
+        allow get: if isValidId(workspaceId) && isValidId(folderId) && folderAccess(workspaceId, folderId);
+        allow list: if false; // Authorized library is served by the API.
         allow create: if isValidId(workspaceId) && isValidId(folderId) &&
           isVerified() &&
           isValidFolder(incoming(), workspaceId) &&
           incoming().ownerId == request.auth.uid &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
-          canWriteWorkspaceData(workspaceId);
+          canWriteWorkspaceData(workspaceId) &&
+          canCreateFolderUnder(workspaceId, folderId, incoming().parentId);
         allow update: if isValidId(workspaceId) && isValidId(folderId) &&
           isValidFolder(incoming(), workspaceId) &&
           incoming().workspaceId == existing().workspaceId &&
           incoming().ownerId == existing().ownerId &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          isWorkspaceManager(workspaceId) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'parentId', 'department', 'retentionPolicyId', 'accessRoles', 'updatedAt']);
-        allow delete: if isValidId(workspaceId) && isValidId(folderId) && isWorkspaceManager(workspaceId);
+          isWorkspaceAdmin(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'department', 'retentionPolicyId', 'updatedAt']);
+        allow delete: if false; // Avoid orphaned documents and subfolders until a safe server-side deletion flow exists.
       }
 
       // Retention Policies (Tabela de Temporalidade)
@@ -498,8 +556,8 @@ service cloud.firestore {
 
       // Documents (GED Core)
       match /documents/{docId} {
-        allow get: if isValidId(workspaceId) && isValidId(docId) && isWorkspaceMember(workspaceId);
-        allow list: if isVerified() && resource.data.workspaceId == workspaceId && isWorkspaceMember(workspaceId);
+        allow get: if isValidId(workspaceId) && isValidId(docId) && documentAccess(workspaceId, docId);
+        allow list: if false; // Authorized library is served by the API.
         allow create: if isValidId(workspaceId) && isValidId(docId) &&
           isVerified() &&
           isValidDocumentRecord(incoming(), workspaceId) &&
@@ -507,66 +565,41 @@ service cloud.firestore {
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           canWriteWorkspaceData(workspaceId) &&
-          (
-            exists(/databases/$(database)/documents/workspaces/$(workspaceId)/folders/$(incoming().folderId)) ||
-            existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/folders/$(incoming().folderId))
-          );
+          folderAccess(workspaceId, incoming().folderId);
         allow update: if isValidId(workspaceId) && isValidId(docId) &&
-          isValidDocumentRecord(incoming(), workspaceId) &&
-          incoming().workspaceId == existing().workspaceId &&
-          incoming().ownerId == existing().ownerId &&
-          incoming().createdAt == existing().createdAt &&
-          incoming().updatedAt == request.time &&
-          (existing().status != 'expurgo' || isWorkspaceAdmin(workspaceId)) &&
-          canWriteWorkspaceData(workspaceId) &&
-          (
-            // Action: Check-out (lock document)
-            (
-              existing().checkedOutBy == '' &&
-              incoming().checkedOutBy == request.auth.uid &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['checkedOutBy', 'checkedOutByName', 'updatedAt'])
-            ) ||
-            // Action: Check-in / Publish new version / Edit metadata (must hold lock or document unlocked)
-            (
-              (existing().checkedOutBy == '' || existing().checkedOutBy == request.auth.uid || isWorkspaceManager(workspaceId)) &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['folderId', 'docTypeId', 'docTypeName', 'title', 'fileName', 'mimeType', 'fileSize', 'ocrText', 'summary', 'metadata', 'tags', 'version', 'status', 'checkedOutBy', 'checkedOutByName', 'retentionUntil', 'signatureStatus', 'sha256', 'storagePath', 'updatedAt'])
-            ) ||
-            // Action: BPM status / Signature status transition
-            (
-              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'signatureStatus', 'updatedAt'])
-            )
-          );
+          canUpdateDocument(workspaceId, resource.data, request.resource.data) &&
+          isValidDocumentRecord(request.resource.data, workspaceId) &&
+          request.resource.data.workspaceId == resource.data.workspaceId &&
+          request.resource.data.ownerId == resource.data.ownerId &&
+          request.resource.data.createdAt == resource.data.createdAt &&
+          request.resource.data.updatedAt == request.time;
         allow delete: if false;
 
         match /versions/{versionId} {
-          allow get: if isValidId(workspaceId) && isValidId(docId) && isValidId(versionId) && isWorkspaceMember(workspaceId);
-          allow list: if isVerified() && resource.data.workspaceId == workspaceId && resource.data.docId == docId && isWorkspaceMember(workspaceId);
+          allow get: if isValidId(workspaceId) && isValidId(docId) && isValidId(versionId) && documentAccess(workspaceId, docId);
+          allow list: if isVerified() && resource.data.workspaceId == workspaceId && resource.data.docId == docId && documentAccess(workspaceId, docId);
           allow create: if isValidId(workspaceId) && isValidId(docId) && isValidId(versionId) &&
             isVerified() &&
             isValidDocumentVersion(incoming(), workspaceId, docId) &&
             incoming().authorId == request.auth.uid &&
             incoming().createdAt == request.time &&
             canWriteWorkspaceData(workspaceId) &&
-            (
-              exists(/databases/$(database)/documents/workspaces/$(workspaceId)/documents/$(docId)) ||
-              existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/documents/$(docId))
-            );
+            documentAccessAfter(workspaceId, docId);
           allow update, delete: if false;
         }
 
         match /comments/{commentId} {
-          allow get: if isValidId(workspaceId) && isValidId(docId) && isValidId(commentId) && isWorkspaceMember(workspaceId);
-          allow list: if isVerified() && resource.data.workspaceId == workspaceId && resource.data.docId == docId && isWorkspaceMember(workspaceId);
+          allow get: if isValidId(workspaceId) && isValidId(docId) && isValidId(commentId) && documentAccess(workspaceId, docId);
+          allow list: if isVerified() && resource.data.workspaceId == workspaceId && resource.data.docId == docId && documentAccess(workspaceId, docId);
           allow create: if isValidId(workspaceId) && isValidId(docId) && isValidId(commentId) &&
             isVerified() &&
             isValidDocumentComment(incoming(), workspaceId, docId) &&
             incoming().authorId == request.auth.uid &&
             incoming().createdAt == request.time &&
-            isWorkspaceMember(workspaceId) &&
-            exists(/databases/$(database)/documents/workspaces/$(workspaceId)/documents/$(docId));
+            documentAccess(workspaceId, docId);
           allow update: if false;
           allow delete: if isValidId(workspaceId) && isValidId(docId) && isValidId(commentId) &&
-            (existing().authorId == request.auth.uid || isWorkspaceAdmin(workspaceId));
+            documentAccess(workspaceId, docId) && (existing().authorId == request.auth.uid || isWorkspaceAdmin(workspaceId));
         }
       }
 
@@ -594,11 +627,12 @@ service cloud.firestore {
 
       // BPM Running Process Instances
       match /workflowInstances/{instanceId} {
-        allow get: if isValidId(workspaceId) && isValidId(instanceId) && isWorkspaceMember(workspaceId);
-        allow list: if isVerified() && resource.data.workspaceId == workspaceId && isWorkspaceMember(workspaceId);
+        allow get: if isValidId(workspaceId) && isValidId(instanceId) && documentAccess(workspaceId, resource.data.docId);
+        allow list: if false;
         allow create: if isValidId(workspaceId) && isValidId(instanceId) &&
           isVerified() &&
           isValidWorkflowInstance(incoming(), workspaceId) &&
+          documentAccess(workspaceId, incoming().docId) &&
           incoming().requesterId == request.auth.uid &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
@@ -612,6 +646,7 @@ service cloud.firestore {
           incoming().workspaceId == existing().workspaceId &&
           incoming().workflowId == existing().workflowId &&
           incoming().docId == existing().docId &&
+          documentAccess(workspaceId, existing().docId) &&
           incoming().requesterId == existing().requesterId &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
@@ -643,11 +678,12 @@ service cloud.firestore {
 
       // Electronic & Digital Signatures (Santa Sign)
       match /signatureRequests/{sigId} {
-        allow get: if isValidId(workspaceId) && isValidId(sigId) && isWorkspaceMember(workspaceId);
-        allow list: if isVerified() && resource.data.workspaceId == workspaceId && isWorkspaceMember(workspaceId);
+        allow get: if isValidId(workspaceId) && isValidId(sigId) && documentAccess(workspaceId, resource.data.docId);
+        allow list: if false;
         allow create: if isValidId(workspaceId) && isValidId(sigId) &&
           isVerified() &&
           isValidSignatureRequest(incoming(), workspaceId) &&
+          documentAccess(workspaceId, incoming().docId) &&
           incoming().requesterId == request.auth.uid &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
@@ -656,6 +692,7 @@ service cloud.firestore {
           isValidSignatureRequest(incoming(), workspaceId) &&
           incoming().workspaceId == existing().workspaceId &&
           incoming().docId == existing().docId &&
+          documentAccess(workspaceId, existing().docId) &&
           incoming().requesterId == existing().requesterId &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
@@ -669,8 +706,8 @@ service cloud.firestore {
 
       // Immutable Compliance Audit Logs
       match /auditLogs/{logId} {
-        allow get: if isValidId(workspaceId) && isValidId(logId) && isWorkspaceMember(workspaceId);
-        allow list: if isVerified() && resource.data.workspaceId == workspaceId && isWorkspaceMember(workspaceId);
+        allow get: if isValidId(workspaceId) && isValidId(logId) && isWorkspaceAdmin(workspaceId);
+        allow list: if false;
         allow create: if isValidId(workspaceId) && isValidId(logId) &&
           isVerified() &&
           isValidAuditLog(incoming(), workspaceId) &&
@@ -681,13 +718,18 @@ service cloud.firestore {
       }
 
       match /notifications/{notificationId} {
-        allow get, list: if isValidId(workspaceId) &&
-          isWorkspaceMember(workspaceId) &&
-          resource.data.workspaceId == workspaceId &&
-          (resource.data.recipientId == request.auth.uid || isWorkspaceAdmin(workspaceId));
-        allow update: if isValidId(workspaceId) &&
-          isWorkspaceMember(workspaceId) &&
-          existing().recipientId == request.auth.uid &&
+        function notificationAccess() {
+          let notice = resource.data;
+          let instance = /databases/$(database)/documents/workspaces/$(workspaceId)/workflowInstances/$(notice.entityId);
+          return isWorkspaceMember(workspaceId) && notice.workspaceId == workspaceId &&
+            notice.recipientId == request.auth.uid &&
+            ((notice.kind == 'retention_due' && documentAccess(workspaceId, notice.entityId)) ||
+              (notice.kind in ['task_assigned', 'sla_overdue'] && exists(instance) &&
+                documentAccess(workspaceId, get(instance).data.docId)));
+        }
+        allow get: if isValidId(workspaceId) && notificationAccess();
+        allow list: if false;
+        allow update: if isValidId(workspaceId) && notificationAccess() &&
           incoming().diff(existing()).affectedKeys().hasOnly(['read']) &&
           incoming().read is bool;
         allow create, delete: if false;

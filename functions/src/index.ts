@@ -172,9 +172,7 @@ async function requireWorkspaceAdmin(uid: string, workspaceId: string): Promise<
     db.doc(`workspaces/${workspaceId}/members/${uid}`).get(),
   ]);
   if (
-    !workspace.exists ||
-    (workspace.get('ownerId') !== uid &&
-      (!member.exists || member.get('status') !== 'ativo' || member.get('role') !== 'admin'))
+    !workspace.exists || !member.exists || member.get('status') !== 'ativo' || member.get('role') !== 'admin'
   ) {
     throw new HttpsError('permission-denied', 'Apenas um administrador do workspace pode aprovar o expurgo.');
   }

@@ -1,5 +1,6 @@
-import 'dotenv/config';
 import { storageVersion, isSharedRevisionOrigin } from './server/documentVersionPath';
+import { inspectGedAcl } from './server/gedAclPreflight';
+import 'dotenv/config';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { applicationDefault, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -66,22 +67,60 @@ async function authorizeWorkspace(
       db.doc(`workspaces/${workspaceId}/members/${decoded.uid}`).get(),
       db.doc(`workspaces/${workspaceId}`).get(),
     ]);
-    const isMember = member.exists && member.get('status') === 'ativo';
-    const isOwner = workspace.exists && workspace.get('ownerId') === decoded.uid;
-    if (!isMember && !isOwner) {
+    const role = member.get('role');
+    const isMember = workspace.exists && member.exists && member.get('status') === 'ativo' &&
+      ['admin', 'gestor', 'operador', 'auditor'].includes(role);
+    if (!isMember) {
       res.status(403).json({ error: 'Você não tem acesso a este workspace.' });
       return null;
     }
 
     return {
       uid: decoded.uid,
-      role: isOwner ? 'admin' : String(member.get('role') || ''),
+      role: String(role),
     };
   } catch (error) {
     console.error('Workspace authorization failed:', error);
     res.status(401).json({ error: 'Token inválido ou serviço de autenticação indisponível.' });
     return null;
   }
+}
+
+
+// One level of subfolders keeps the server and Firestore rules within the same bounded policy.
+type FolderSnapshot = FirebaseFirestore.DocumentSnapshot;
+function folderAllows(folder: FolderSnapshot | undefined, workspaceId: string, role: string): boolean {
+  return !!folder?.exists && folder.get('workspaceId') === workspaceId &&
+    (role === 'admin' || (Array.isArray(folder.get('accessRoles')) && folder.get('accessRoles').includes(role)));
+}
+async function canAccessFolder(workspaceId: string, folderId: unknown, role: string,
+  read?: (id: string) => Promise<FolderSnapshot>): Promise<boolean> {
+  if (typeof folderId !== 'string' || !SAFE_ID.test(folderId)) return false;
+  const lookup = read || ((id: string) => getWorkspaceDb().doc(`workspaces/${workspaceId}/folders/${id}`).get());
+  const folder = await lookup(folderId);
+  if (!folderAllows(folder, workspaceId, role)) return false;
+  if (role === 'admin') return true;
+  const parentId = folder.get('parentId') === undefined ? '' : folder.get('parentId');
+  if (parentId === '') return true;
+  if (typeof parentId !== 'string' || !SAFE_ID.test(parentId) || parentId === folderId) return false;
+  const parent = await lookup(parentId);
+  return folderAllows(parent, workspaceId, role) && (parent.get('parentId') === undefined || parent.get('parentId') === '');
+}
+
+async function listAccessibleFolders(workspaceId: string, role: string) {
+  const snapshot = await getWorkspaceDb().collection(`workspaces/${workspaceId}/folders`)
+    .where('workspaceId', '==', workspaceId).limit(201).get();
+  if (snapshot.size > 200) throw new Error('Limite de pastas excedido; paginação necessária.');
+  const byId = new Map(snapshot.docs.map(folder => [folder.id, folder]));
+  return snapshot.docs.filter(folder => {
+    if (!folderAllows(folder, workspaceId, role)) return false;
+    if (role === 'admin') return true;
+    const parentId = folder.get('parentId') === undefined ? '' : folder.get('parentId');
+    if (parentId === '') return true;
+    if (typeof parentId !== 'string' || !SAFE_ID.test(parentId) || parentId === folder.id) return false;
+    const parent = byId.get(parentId);
+    return folderAllows(parent, workspaceId, role) && (parent?.get('parentId') === undefined || parent?.get('parentId') === '');
+  });
 }
 
 const fileUpload = multer({
@@ -295,8 +334,7 @@ export function createApiApp() {
           tx.get(db.doc(`workspaces/${data.workspaceId}`)),
           tx.get(db.doc(`workspaces/${data.workspaceId}/members/${data.uid}`)),
         ]);
-        const allowed = workspace.exists && (workspace.get('ownerId') === data.uid ||
-          (member.get('status') === 'ativo' && captureWriter(member.get('role'))));
+        const allowed = workspace.exists && member.exists && member.get('status') === 'ativo' && captureWriter(member.get('role'));
         if (!allowed || current.get('status') !== 'waiting' || current.get('expiresAt') <= Date.now()) return false;
         if (data.embeddedDeviceId) {
           const device = await tx.get(embeddedRef(data.embeddedDeviceId));
@@ -348,6 +386,17 @@ export function createApiApp() {
         res.status(403).json({ error: 'Seu perfil não pode enviar arquivos ao workspace.' });
         return;
       }
+      try {
+        const record = await getWorkspaceDb().doc(`workspaces/${workspaceId}/documents/${docId}`).get();
+        const targetFolder = req.get('x-folder-id') || '';
+        if (!await canAccessFolder(workspaceId, targetFolder, actor.role) ||
+            (record.exists && (record.get('workspaceId') !== workspaceId || record.get('folderId') !== targetFolder ||
+              versionNumber !== Number(record.get('version')) + 1 ||
+              (record.get('checkedOutBy') && record.get('checkedOutBy') !== actor.uid && actor.role !== 'admin'))) ||
+            (!record.exists && versionNumber !== 1)) {
+          res.status(403).json({ error: 'Destino ou versão não autorizada.' }); return;
+        }
+      } catch { res.status(503).json({ error: 'Não foi possível validar destino do arquivo.' }); return; }
       res.locals.actor = actor;
       next();
     },
@@ -384,6 +433,133 @@ export function createApiApp() {
   );
 
   // Explicit acknowledgements, not proof of comprehension or a digital signature.
+
+  app.get('/api/ged/:workspaceId/preflight', async (req, res) => {
+    const { workspaceId } = req.params;
+    res.set('Cache-Control', 'no-store');
+    if (!SAFE_ID.test(workspaceId)) { res.status(400).json({ error: 'Workspace inválido.' }); return; }
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
+    if (actor.role !== 'admin') { res.status(403).json({ error: 'Apenas administradores podem verificar a implantação.' }); return; }
+    try {
+      const report = await inspectGedAcl(getWorkspaceDb(), workspaceId);
+      res.json(report);
+    } catch { res.status(503).json({ error: 'Não foi possível concluir a pré-validação.' }); }
+  });
+
+  app.patch('/api/ged/:workspaceId/folders/:folderId/access', async (req, res, next) => {
+    const { workspaceId, folderId } = req.params;
+    res.set('Cache-Control', 'no-store');
+    if (!SAFE_ID.test(workspaceId) || !SAFE_ID.test(folderId)) {
+      res.status(400).json({ error: 'Pasta inválida.' }); return;
+    }
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
+    if (actor.role !== 'admin') { res.status(403).json({ error: 'Somente administradores podem alterar permissões.' }); return; }
+    res.locals.aclActor = actor;
+    next();
+  }, express.json({ limit: '2kb' }), async (req, res) => {
+    const { workspaceId, folderId } = req.params;
+    const actor = res.locals.aclActor as { uid: string; role: string };
+    const validRoles = ['admin', 'gestor', 'operador', 'auditor'];
+    const valid = (value: unknown): value is string[] => Array.isArray(value) && value.length >= 1 &&
+      value.length <= 4 && value.every(role => typeof role === 'string' && validRoles.includes(role)) &&
+      new Set(value).size === value.length;
+    const { accessRoles, expectedRoles } = req.body || {};
+    if (!valid(accessRoles) || !accessRoles.includes('admin') || !valid(expectedRoles)) {
+      res.status(400).json({ error: 'Permissões inválidas; o acesso administrativo deve permanecer.' }); return;
+    }
+    try {
+      const db = getWorkspaceDb();
+      const root = db.collection('workspaces').doc(workspaceId);
+      const result = await db.runTransaction(async tx => {
+        const ref = root.collection('folders').doc(folderId);
+        const [folder, member, workspace] = await Promise.all([tx.get(ref), tx.get(root.collection('members').doc(actor.uid)), tx.get(root)]);
+        if (!workspace.exists || !member.exists || member.get('status') !== 'ativo' || member.get('role') !== 'admin') return 403;
+        if (!folder.exists || folder.get('workspaceId') !== workspaceId) return 404;
+        const previous = folder.get('accessRoles');
+        if (!Array.isArray(previous) || JSON.stringify([...previous].sort()) !== JSON.stringify([...expectedRoles].sort())) return 409;
+        const nextRoles = validRoles.filter(role => accessRoles.includes(role));
+        if (JSON.stringify([...previous].sort()) === JSON.stringify([...nextRoles].sort())) return 200;
+        tx.update(ref, { accessRoles: nextRoles, updatedAt: FieldValue.serverTimestamp() });
+        tx.create(root.collection('auditLogs').doc(), {
+          workspaceId, entityType: 'pasta', entityId: folderId, entityTitle: String(folder.get('name') || folderId).slice(0,120),
+          action: 'PERMISSOES_PASTA_ALTERADAS', details: previous.join(', ') + ' -> ' + nextRoles.join(', '),
+          actorId: actor.uid, actorName: String(member.get('displayName') || actor.uid).slice(0,120), createdAt: FieldValue.serverTimestamp(),
+        });
+        return 200;
+      });
+      if (result !== 200) { res.status(result).json({ error: result === 409 ? 'Permissões alteradas por outro administrador. Atualize a lista.' : 'Pasta indisponível ou acesso negado.' }); return; }
+      res.json({ updated: true });
+    } catch { res.status(503).json({ error: 'Não foi possível alterar permissões.' }); }
+  });
+
+  app.get('/api/ged/:workspaceId/library', async (req, res) => {
+    const { workspaceId } = req.params;
+    res.set('Cache-Control', 'no-store');
+    if (!SAFE_ID.test(workspaceId)) { res.status(400).json({ error: 'Workspace inválido.' }); return; }
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
+    try {
+      const folders = await listAccessibleFolders(workspaceId, actor.role);
+      const ids = folders.map(folder => folder.id);
+      const chunks: string[][] = [];
+      for (let i = 0; i < ids.length; i += 30) chunks.push(ids.slice(i, i + 30));
+      const documents = getWorkspaceDb().collection(`workspaces/${workspaceId}/documents`);
+      const pages = await Promise.all(chunks.map(chunk => documents.where('folderId', 'in', chunk).limit(150).get()));
+      const allowed = new Set(ids);
+      const rows = pages.flatMap(page => page.docs).filter(doc => doc.get('workspaceId') === workspaceId && allowed.has(doc.get('folderId')));
+      const time = (value: unknown): number => value && typeof value === 'object' && 'toMillis' in value && typeof value.toMillis === 'function' ? value.toMillis() : 0;
+      rows.sort((a, b) => time(b.get('updatedAt')) - time(a.get('updatedAt')));
+      res.json({
+        folders: folders.map(doc => ({ ...doc.data(), id: doc.id })),
+        documents: rows.slice(0, 150).map(doc => ({ ...doc.data(), id: doc.id,
+          updatedAt: doc.get('updatedAt')?.toDate?.().toISOString() || null,
+          createdAt: doc.get('createdAt')?.toDate?.().toISOString() || null })),
+      });
+    } catch { res.status(503).json({ error: 'Não foi possível consultar o repositório autorizado.' }); }
+  });
+
+  // Filter related modules at the server; never let hidden document metadata escape via another screen.
+  app.get('/api/ged/:workspaceId/related', async (req, res) => {
+    const { workspaceId } = req.params;
+    res.set('Cache-Control', 'no-store');
+    if (!SAFE_ID.test(workspaceId)) { res.status(400).json({ error: 'Workspace inválido.' }); return; }
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
+    try {
+      const db = getWorkspaceDb();
+      const root = db.collection('workspaces').doc(workspaceId);
+      const folders = new Set((await listAccessibleFolders(workspaceId, actor.role)).map(d => d.id));
+      const [processes, signatures, notifications, audit] = await Promise.all([
+        root.collection('workflowInstances').where('workspaceId', '==', workspaceId).limit(100).get(),
+        root.collection('signatureRequests').where('workspaceId', '==', workspaceId).limit(100).get(),
+        root.collection('notifications').where('recipientId', '==', actor.uid).limit(100).get(),
+        actor.role === 'admin' ? root.collection('auditLogs').where('workspaceId', '==', workspaceId).limit(120).get() : Promise.resolve(null),
+      ]);
+      const valid = (id: unknown): id is string => typeof id === 'string' && SAFE_ID.test(id);
+      const noticeInstances = [...new Set(notifications.docs.filter(d => ['task_assigned','sla_overdue'].includes(d.get('kind'))).map(d => d.get('entityId')).filter(valid))];
+      const instances = noticeInstances.length ? await db.getAll(...noticeInstances.map(id => root.collection('workflowInstances').doc(id))) : [];
+      const byInstance = new Map([...processes.docs, ...instances].filter(d => d.exists && d.get('workspaceId') === workspaceId).map(d => [d.id, d.get('docId')]));
+      const docIds = [...new Set([...processes.docs.map(d => d.get('docId')), ...signatures.docs.map(d => d.get('docId')),
+        ...byInstance.values(), ...notifications.docs.filter(d => d.get('kind') === 'retention_due').map(d => d.get('entityId'))].filter(valid))];
+      const documents = docIds.length ? await db.getAll(...docIds.map(id => root.collection('documents').doc(id))) : [];
+      const allowed = new Set(documents.filter(d => d.exists && d.get('workspaceId') === workspaceId && folders.has(d.get('folderId'))).map(d => d.id));
+      const row = (d: FirebaseFirestore.DocumentSnapshot) => {
+        const data = d.data() || {};
+        return { ...Object.fromEntries(Object.entries(data).map(([key, value]) => [key, value?.toDate instanceof Function ? value.toDate().toISOString() : value])), id: d.id };
+      };
+      res.json({
+        workflowInstances: processes.docs.filter(d => allowed.has(d.get('docId'))).map(row),
+        signatureRequests: signatures.docs.filter(d => allowed.has(d.get('docId'))).map(row),
+        notifications: notifications.docs.filter(d => d.get('workspaceId') === workspaceId &&
+          (d.get('kind') === 'retention_due' ? allowed.has(d.get('entityId')) :
+            ['task_assigned','sla_overdue'].includes(d.get('kind')) && allowed.has(byInstance.get(d.get('entityId'))))).map(row),
+        auditLogs: audit?.docs.map(row) || [],
+      });
+    } catch { res.status(503).json({ error: 'Não foi possível consultar módulos vinculados.' }); }
+  });
+
   app.get('/api/ged/:workspaceId/documents/:docId/reading-receipts', async (req, res) => {
     const { workspaceId, docId } = req.params;
     res.set('Cache-Control', 'no-store');
@@ -397,6 +573,9 @@ export function createApiApp() {
       const ref = db.doc(`workspaces/${workspaceId}/documents/${docId}`);
       const document = await ref.get();
       if (!document.exists || document.get('workspaceId') !== workspaceId) {
+        res.status(404).json({ error: 'Documento não encontrado.' }); return;
+      }
+      if (!await canAccessFolder(workspaceId, document.get('folderId'), actor.role)) {
         res.status(404).json({ error: 'Documento não encontrado.' }); return;
       }
       const version = Number(document.get('version'));
@@ -447,8 +626,13 @@ export function createApiApp() {
           tx.get(ref), tx.get(db.doc(`workspaces/${workspaceId}/members/${actor.uid}`)),
           tx.get(db.doc(`workspaces/${workspaceId}`)), tx.get(receipt),
         ]);
-        if (!workspace.exists || (workspace.get('ownerId') !== actor.uid && member.get('status') !== 'ativo')) return 403;
+        if (!workspace.exists || !member.exists || member.get('status') !== 'ativo' || !['admin', 'gestor', 'operador', 'auditor'].includes(member.get('role'))) return 403;
         if (!document.exists || document.get('workspaceId') !== workspaceId) return 404;
+        const folderId = document.get('folderId');
+        if (typeof folderId !== 'string' || !SAFE_ID.test(folderId)) return 404;
+        const effectiveRole = String(member.get('role'));
+        if (!await canAccessFolder(workspaceId, folderId, effectiveRole,
+          id => tx.get(db.doc(`workspaces/${workspaceId}/folders/${id}`)))) return 404;
         if (Number(document.get('version')) !== version || String(document.get('sha256')).toLowerCase() !== normalized ||
             ['expurgo', 'expurgo_pendente'].includes(document.get('status'))) return 409;
         if (existing.exists) return 200;
@@ -474,7 +658,8 @@ export function createApiApp() {
       res.status(400).json({ error: 'Identificadores ou número da versão inválidos.' });
       return;
     }
-    if (!await authorizeWorkspace(req, res, workspaceId)) return;
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
 
     try {
       const db = getWorkspaceDb();
@@ -484,6 +669,10 @@ export function createApiApp() {
         res.status(404).json({ error: 'Documento não encontrado.' });
         return;
       }
+      if (!await canAccessFolder(workspaceId, document.get('folderId'), actor.role)) {
+        res.status(404).json({ error: 'Documento não encontrado.' }); return;
+      }
+      res.set('Cache-Control', 'no-store');
       let storagePath = document.get('storagePath') as string | undefined;
       let sha256: unknown = document.get('sha256');
       if (versionNumber > Number(document.get('version'))) {
@@ -578,11 +767,13 @@ export function createApiApp() {
       res.status(400).json({ error: 'Workspace inválido.' });
       return;
     }
-    if (!await authorizeWorkspace(req, res, workspaceId)) return;
+    const actor = await authorizeWorkspace(req, res, workspaceId);
+    if (!actor) return;
+    res.set('Cache-Control', 'no-store');
 
     const q = String(req.query.q || '*').trim().slice(0, 200) || '*';
-    const page = Math.max(1, Math.min(10000, Number(req.query.page) || 1));
-    const perPage = Math.max(1, Math.min(50, Number(req.query.perPage) || 20));
+    const page = Math.max(1, Math.min(10000, Math.trunc(Number(req.query.page)) || 1));
+    const perPage = Math.max(1, Math.min(50, Math.trunc(Number(req.query.perPage)) || 20));
     const status = String(req.query.status || '');
     const docTypeId = String(req.query.docTypeId || '');
     const folderId = String(req.query.folderId || '');
@@ -601,51 +792,65 @@ export function createApiApp() {
     }
 
     try {
+      const folders = await listAccessibleFolders(workspaceId, actor.role);
+      const allowed = new Set(folders.map(folder => folder.id));
+      if (!allowed.size || (folderId && !allowed.has(folderId))) {
+        res.json({ found: 0, page, perPage, documents: [] }); return;
+      }
       const { host, apiKey } = typesenseConfig();
-      const filterParts = [`workspaceId:=${workspaceId}`];
+      const filterParts = [`workspaceId:=${workspaceId}`, `folderId:=[${[...allowed].filter(id => SAFE_ID.test(id)).join(',')}]`];
       if (status) filterParts.push(`status:=${status}`);
       if (docTypeId) filterParts.push(`docTypeId:=${docTypeId}`);
       if (folderId) filterParts.push(`folderId:=${folderId}`);
       if (onlyCheckedOut) filterParts.push('isCheckedOut:=true');
-      const queryParams = new URLSearchParams({
-        q,
-        query_by: 'title,code,fileName,docTypeName,ocrText,tagsText,metadataText',
-        filter_by: filterParts.join(' && '),
-        page: String(page),
-        per_page: String(perPage),
-        sort_by: 'updatedAt:desc',
-      });
-      const response = await fetch(`${host}/collections/santa_scan_documents/documents/search?${queryParams}`, {
-        headers: { 'X-TYPESENSE-API-KEY': apiKey },
-      });
-      const result = await response.json() as {
-        found?: number;
-        hits?: Array<{ document: Record<string, unknown> }>;
-        message?: string;
-      };
-      if (!response.ok) {
-        throw new Error(result.message || `Typesense respondeu ${response.status}.`);
+      // Verify a bounded candidate window against live records. Never expose the index's raw total.
+      const candidates = new Map<string, number>();
+      const candidateLimit = 250;
+      const batchSize = 50;
+      for (let candidatePage = 1; candidatePage <= candidateLimit / batchSize; candidatePage++) {
+        const queryParams = new URLSearchParams({
+          q,
+          query_by: 'title,code,fileName,docTypeName,ocrText,tagsText,metadataText',
+          filter_by: filterParts.join(' && '),
+          page: String(candidatePage),
+          per_page: String(batchSize),
+          sort_by: 'updatedAt:desc',
+          include_fields: 'docId,updatedAt',
+        });
+        const response = await fetch(`${host}/collections/santa_scan_documents/documents/search?${queryParams}`, {
+          headers: { 'X-TYPESENSE-API-KEY': apiKey }, signal: AbortSignal.timeout(5000),
+        });
+        if (!response.ok) throw new Error('Índice de busca indisponível.');
+        const result = await response.json() as { hits?: Array<{ document: Record<string, unknown> }> };
+        if (!Array.isArray(result.hits)) throw new Error('Resposta de busca inválida.');
+        for (const hit of result.hits.slice(0, batchSize)) {
+          const id = hit.document?.docId;
+          const indexedAt = hit.document?.updatedAt;
+          if (typeof id === 'string' && SAFE_ID.test(id) && typeof indexedAt === 'number' && Number.isFinite(indexedAt)) {
+            candidates.set(id, indexedAt);
+          }
+        }
+        if (result.hits.length < batchSize) break;
       }
-      res.json({
-        found: result.found || 0,
-        page,
-        perPage,
-        documents: (result.hits || []).map((hit) => {
-          const serialized = hit.document.documentJson;
-          if (typeof serialized !== 'string') {
-            throw new Error('O índice Typesense retornou um documento sem documentoJson.');
-          }
-          const document = JSON.parse(serialized) as Record<string, unknown>;
-          if (typeof document.id !== 'string' || typeof document.workspaceId !== 'string') {
-            throw new Error('O índice Typesense retornou metadados documentais inválidos.');
-          }
-          return document;
-        }),
-      });
+      const db = getWorkspaceDb();
+      const refs = [...candidates.keys()].map(id => db.doc(`workspaces/${workspaceId}/documents/${id}`));
+      const live = refs.length ? await db.getAll(...refs) : [];
+      // Re-read ACLs after search, and exclude stale index hits rather than disclose old content.
+      const currentAllowed = new Set((await listAccessibleFolders(workspaceId, actor.role)).map(folder => folder.id));
+      const verified = live.filter(doc => doc.exists && doc.get('workspaceId') === workspaceId &&
+        currentAllowed.has(doc.get('folderId')) && (!folderId || doc.get('folderId') === folderId) &&
+        (!status || doc.get('status') === status) && (!docTypeId || doc.get('docTypeId') === docTypeId) &&
+        (!onlyCheckedOut || Boolean(doc.get('checkedOutBy'))) &&
+        typeof doc.get('updatedAt')?.toMillis === 'function' && doc.get('updatedAt').toMillis() === candidates.get(doc.id));
+      const documents = verified.slice((page - 1) * perPage, page * perPage)
+        .map(doc => ({ ...doc.data(), id: doc.id,
+          updatedAt: doc.get('updatedAt')?.toDate?.().toISOString() || null,
+          createdAt: doc.get('createdAt')?.toDate?.().toISOString() || null }));
+      res.json({ found: verified.length, page, perPage, documents });
     } catch (error) {
       console.error('Typesense search failed:', error);
       res.status(503).json({
-        error: error instanceof Error ? error.message : 'Busca central indisponível.',
+        error: 'Busca central indisponível.',
       });
     }
   });
