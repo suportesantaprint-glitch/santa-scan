@@ -13,10 +13,12 @@ const extracted = join(temporary, 'Pacote completo com espacos');
 const windowsRoot = process.env.SystemRoot || 'C:\\Windows';
 const powershell = join(windowsRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
 const shell = process.env.ComSpec || join(windowsRoot, 'System32/cmd.exe');
-const unzip = spawnSync(powershell, ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "$ErrorActionPreference = 'Stop'; Expand-Archive -LiteralPath $env:SANTA_SCAN_TEST_ARCHIVE -DestinationPath $env:SANTA_SCAN_TEST_TARGET; if (!(Test-Path -LiteralPath (Join-Path $env:SANTA_SCAN_TEST_TARGET 'InstalarServidor.cmd'))) { throw 'O ZIP nao foi extraido por completo.' }"], {
+// A parent PowerShell 7 can expose its incompatible archive module to Windows PowerShell 5.1.
+const unzip = spawnSync(powershell, ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "$ErrorActionPreference = 'Stop'; Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Archive/Microsoft.PowerShell.Archive.psd1') -Force; Expand-Archive -LiteralPath $env:SANTA_SCAN_TEST_ARCHIVE -DestinationPath $env:SANTA_SCAN_TEST_TARGET; if (!(Test-Path -LiteralPath (Join-Path $env:SANTA_SCAN_TEST_TARGET 'InstalarServidor.cmd'))) { throw 'O ZIP nao foi extraido por completo.' }"], {
   env: { ...process.env, SANTA_SCAN_TEST_ARCHIVE: archive, SANTA_SCAN_TEST_TARGET: extracted },
   encoding: 'utf8', timeout: 30000,
 });
+if (unzip.error) throw unzip.error;
 assert.equal(unzip.status, 0, unzip.stdout + unzip.stderr);
 
 function run(launcher) {
