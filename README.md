@@ -16,8 +16,11 @@ Os arquivos gerados ficam em `release/`:
 | SantaScan-1.0.0-Servidor-Windows.zip | API compilada, interface, migrações e configuração do servidor. |
 | SantaScan-1.0.0-Projeto-e-Servidor.zip | Código e arquivos de desenvolvimento. |
 | SantaEmbedded-core-0.1.0.jar | Biblioteca de integração; exige adaptador e SDK do fabricante da multifuncional. |
+| SantaScan-Konica-bizhub-0.1.0.zip | App de painel pelo navegador da bizhub, servidor compilado e assistente de implantação. |
 
 O inicializador requer .NET Framework 4.8 e Edge/Chrome ou navegador padrão. O Santa Capture requer WebView2, NAPS2 Console e o driver do scanner. Não distribui drivers ou o SDK de multifuncionais.
+
+O app **Konica bizhub** abre com CNPJ/usuário/senha e usa a digitalização nativa do navegador, com protocolo e encerramento da sessão após salvar. Compatibilidade exige navegador, upload e HTTPS habilitados; não há garantia física para todos os modelos. Veja [o guia Konica](embedded/konica/README.md). O logo e os ícones usam a imagem fornecida pelo proprietário.
 
 **Endereço dos usuários:** https://santa-scan.vercel.app/. Os instaladores não ativam o servidor ou a publicação. Consulte [a instalação Windows](docs/INSTALACAO-WINDOWS.txt), [a publicação](docs/PUBLICACAO.md), [o guia de uso](docs/GUIA-DE-USO.md) e [o estado da entrega](docs/AUDITORIA-E-ENTREGA.md).
 

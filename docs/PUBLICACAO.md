@@ -66,7 +66,7 @@ cf workers-vpc services create --name santa-scan-http --type http --host-hostnam
 
 Copie o arquivo de exemplo para `cloudflare.config.ts` e substitua `REPLACE_WITH_VPC_SERVICE_ID` pelo ID real. Cadastre o segredo Worker `GATEWAY_TOKEN` pelo mecanismo protegido do painel/CLI e publique o gateway com o CLI `cf`. O Worker deve ter o binding `PRIVATE_API` para o serviço VPC HTTP. Guarde a URL fixa atribuída ao Worker em `PUBLIC_API_URL` no servidor.
 
-O Worker aceita chamadas comuns apenas com o segredo do proxy. Upload/download públicos exigem autorizações curtas, verificadas pela API; não liberam listagem de arquivos. O código ignora destinos arbitrários e envia somente ao serviço local configurado.
+O Worker aceita APIs gerais apenas com o segredo do proxy. Upload/download públicos exigem autorizações curtas, verificadas pela API; não liberam listagem de arquivos. As páginas e formulários específicos do painel Konica também são públicos, com login, cookie HttpOnly e CSRF próprios verificados na API. O código ignora destinos arbitrários e envia somente ao serviço local configurado.
 
 Referências oficiais consultadas em 14/12/2026: [início Workers VPC](https://developers.cloudflare.com/workers-vpc/get-started/), [serviços VPC](https://developers.cloudflare.com/workers-vpc/configuration/vpc-services/), [túnel](https://developers.cloudflare.com/workers-vpc/configuration/tunnel/), [workers.dev](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/), [CLI cf](https://developers.cloudflare.com/cf/agents/).
 
@@ -84,6 +84,10 @@ SANTA_SCAN_GATEWAY_TOKEN=mesmo segredo de GATEWAY_TOKEN no Worker
 ```
 
 Não use prefixo `VITE_` em segredos. Não copie `DATABASE_URL` ou a senha PostgreSQL para o frontend. Faça novo deploy após configurar as variáveis. Confira o [encaminhamento de rotas da Vercel](https://vercel.com/docs/routing/rewrites).
+
+### Painel Konica bizhub
+
+No servidor Windows, configure `SANTA_SCAN_PANEL_ORIGIN` com a mesma origem HTTPS de `PUBLIC_API_URL`. O atalho `https://santa-scan.vercel.app/konica` encaminha o navegador ao painel no gateway; interface e envio permanecem no mesmo domínio. O Worker libera somente as rotas HTML/recursos/formulários do painel e as autorizações de envio, preservando o bloqueio das APIs gerais. Não abra `/home` como página inicial: use a entrada para sempre exigir login. Consulte `embedded/konica/README.md` e sua lista de homologação.
 
 ## 4. Homologação antes da distribuição
 

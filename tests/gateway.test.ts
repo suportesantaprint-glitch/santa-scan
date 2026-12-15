@@ -20,3 +20,22 @@ test('gateway aceita capacidade temporária para upload e devolve 502 quando tú
   assert.equal(response.status, 502);
   assert.equal((await gateway.fetch(new Request('https://gateway.example/other'), env)).status, 404);
 });
+
+test('gateway expõe o painel Konica, preservando a proteção de APIs gerais e validando os caminhos públicos', async () => {
+  const env = { GATEWAY_TOKEN: 'test', PRIVATE_API: { fetch: async () => new Response('backend', { status: 202 }) } };
+  const url = 'https://gateway.example/api/konica/uploads/' + 'a'.repeat(43);
+  assert.equal((await gateway.fetch(new Request(url, { method: 'POST' }), env)).status, 202);
+  assert.equal((await gateway.fetch(new Request(url), env)).status, 202);
+  assert.equal((await gateway.fetch(new Request(url, { method: 'DELETE' }), env)).status, 403);
+  assert.equal((await gateway.fetch(new Request('https://gateway.example/api/konica/login', { method: 'POST' }), env)).status, 202);
+  assert.equal((await gateway.fetch(new Request('https://gateway.example/api/auth/login', { method: 'POST' }), env)).status, 403);
+  assert.equal((await gateway.fetch(new Request('https://gateway.example/api/konica/uploads/curto', { method: 'POST' }), env)).status, 403);
+});
+
+test('gateway do painel descarta a identidade de IP e indicação de proxy fornecidas pelo visitante', async () => {
+  const env = { GATEWAY_TOKEN: 'test', PRIVATE_API: { fetch: async (request: Request) => {
+    assert.equal(request.headers.get('x-santa-panel-proxy'), null); assert.equal(request.headers.get('x-santa-client-ip'), '198.51.100.10');
+    return new Response('ok');
+  } } };
+  await gateway.fetch(new Request('https://gateway.example/api/konica', { headers: { 'x-santa-panel-proxy': 'vercel', 'x-santa-client-ip': 'forjado', 'CF-Connecting-IP': '198.51.100.10' } }), env);
+});

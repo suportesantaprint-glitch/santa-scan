@@ -14,6 +14,22 @@ CREATE TABLE IF NOT EXISTS santa_sessions (
   expires_at timestamptz NOT NULL
 );
 CREATE INDEX IF NOT EXISTS santa_sessions_expiry ON santa_sessions(expires_at);
+CREATE TABLE IF NOT EXISTS santa_panel_sessions (
+  token_hash text PRIMARY KEY REFERENCES santa_sessions(token_hash) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS santa_panel_uploads (
+  token_hash text PRIMARY KEY,
+  session_hash text REFERENCES santa_sessions(token_hash) ON DELETE SET NULL,
+  workspace_id text NOT NULL REFERENCES santa_companies(id),
+  user_id text NOT NULL REFERENCES santa_users(id),
+  doc_id text NOT NULL, folder_id text NOT NULL, doc_type_id text NOT NULL,
+  title text NOT NULL, metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+  status text NOT NULL DEFAULT 'waiting' CHECK(status IN ('waiting','complete')),
+  result jsonb, expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS santa_panel_uploads_expiry ON santa_panel_uploads(expires_at);
 CREATE TABLE IF NOT EXISTS santa_login_limits (
   key text PRIMARY KEY, attempts integer NOT NULL DEFAULT 0, expires_at timestamptz NOT NULL
 );

@@ -38,6 +38,7 @@ async function zip(fileName, entries) {
 }
 await copyFile(new URL('docs/INSTALACAO-WINDOWS.txt', root), new URL('LEIA-ME.txt', output));
 await copyFile(new URL('docs/AUDITORIA-E-ENTREGA.md', root), new URL('AUDITORIA-E-ENTREGA.md', output));
+await copyFile(new URL('embedded/konica/README.md', root), new URL('LEIA-ME-KONICA.md', output));
 await zip('SantaScan-1.0.0-Windows-x64-Portatil.zip', [
   ['SantaScan.exe', new URL('SantaScan.exe', output)],
   ['SantaScan.exe.config', new URL('SantaScan.exe.config', output)],
@@ -71,9 +72,16 @@ for (const file of [
 }
 await zip('SantaScan-1.0.0-Projeto-e-Servidor.zip', projectEntries);
 
-const serverEntries = projectEntries.filter(([name]) => ['build/', 'dist/', 'deploy/', 'docs/'].some(prefix => name.startsWith('santa-scan/' + prefix)) ||
+const serverEntries = projectEntries.filter(([name]) => ['build/', 'dist/', 'deploy/', 'docs/', 'embedded/konica/'].some(prefix => name.startsWith('santa-scan/' + prefix)) ||
   ['README.md', 'package.json', 'package-lock.json', '.env.example', 'scripts/check-config.mjs', 'scripts/check-deployment.mjs'].some(file => name === `santa-scan/${file}`));
 await zip('SantaScan-1.0.0-Servidor-Windows.zip', serverEntries.map(([name, file]) => [name.replace(/^santa-scan\//, ''), file]));
+const konicaEntries = serverEntries.map(([name, file]) => [name.replace(/^santa-scan\//, ''), file]);
+konicaEntries.push(['InstalarServidor.cmd', new URL('deploy/windows/InstalarServidor.cmd', root)],
+  ['LEIA-ME-KONICA.md', new URL('embedded/konica/README.md', root)],
+  ['HOMOLOGACAO.md', new URL('embedded/konica/HOMOLOGACAO.md', root)],
+  ['identidade/SantaScan.ico', new URL('public/SantaScan.ico', root)],
+  ['identidade/logo-original.png', new URL('public/santa-scan-logo.png', root)]);
+await zip('SantaScan-Konica-bizhub-0.1.0.zip', konicaEntries);
 
 let checksums = '';
 for (const name of (await readdir(output)).sort()) {

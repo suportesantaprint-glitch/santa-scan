@@ -1,6 +1,6 @@
 # Santa Embedded — API de integração
 
-Primeira etapa: cadastro de multifuncionais e autorização de captura vinculada ao equipamento. Nenhum aplicativo de painel ou SDK de fabricante foi implementado ou homologado ainda.
+Primeira etapa: cadastro de multifuncionais e autorização de captura vinculada ao equipamento. O app web para o navegador de bizhub esta em `konica/`, sem homologacao fisica universal. Adaptadores de SDK/OEM permanecem dependentes do fabricante.
 
 ## Fluxo
 

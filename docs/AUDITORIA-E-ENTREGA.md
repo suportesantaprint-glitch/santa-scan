@@ -1,4 +1,4 @@
-# Estado da entrega — Santa Scan — 14/12/2026
+# Estado da entrega — Santa Scan — 15/12/2026
 
 ## Implementado e validado localmente
 
@@ -17,7 +17,7 @@
 | Verificação | Resultado |
 | --- | --- |
 | `npm run lint` | Passou. |
-| `npm test` | 32 testes passaram, sem falhas ou testes ignorados. |
+| `npm test` | 49 testes passaram, sem falhas ou testes ignorados. |
 | `npm run build` | Interface e servidor compilados. |
 | `npm audit --omit=dev` | Zero vulnerabilidades reportadas nas dependências de produção na consulta. |
 | Rust core | Quatro testes passaram; build release passou. |
@@ -50,3 +50,14 @@ Os testes SQL usam **PGlite, motor PostgreSQL em WebAssembly**, com dados de tes
 - Instaladores sem assinatura Authenticode comercial. Os hashes SHA-256 acompanham os arquivos.
 
 **Conclusão de implantação:** os pacotes foram gerados para instalação e homologação. O sistema completo ainda depende da ativação do servidor, túnel e publicação, e não deve ser apresentado como produção já funcionando.
+
+
+## Atualização de 15/12/2026 — painel Konica bizhub
+
+O aplicativo web de painel foi implementado, com entrada CNPJ/usuário/senha, destinos e campos, envio nativo PDF, protocolo e encerramento de sessão. O logo fornecido foi aplicado na interface, favicon, ícones Windows e Santa Capture. A documentação e a lista de homologação estão em `embedded/konica/`.
+
+A suíte atual contém 49 testes, incluindo upload multipart, rejeição acima de 50 MiB, concorrência, idempotência, sessão e cookies/CSRF no proxy. As telas de acesso/destino foram conferidas em navegador com viewport 800×480 e 1024×600. O teste de upload automatizado pelo navegador encontrou limitação de permissão de arquivos locais da extensão; a publicação efetiva do PDF foi validada pela suíte HTTP, com leitura/hash do binário gravado. Não houve captura física em uma Konica.
+
+O modo de origem única mantém interface e upload no gateway. A abertura pode continuar por `https://santa-scan.vercel.app/konica`. O conector Cloudflare voltou a autenticar e permitiu consultar a conta/túneis; os túneis existentes não foram alterados. O servidor informado é outro Windows, ainda sem endereço de acesso ou configuração de banco fornecidos nesta sessão. Não foi ativada uma implantação real.
+
+Esta entrega não garante suporte a todo modelo/firmware: exige navegador, envio digitalizado, HTTPS, permissões e licenças compatíveis. O ZIP é um pacote do app web e servidor, não um instalador OEM/IWS universal. Cada equipamento precisa da conferência física antes de operação.

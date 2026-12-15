@@ -1,0 +1,15 @@
+{
+  "name": "Santa Scan para bizhub",
+  "version": "0.1.0",
+  "kind": "hosted-web-panel",
+  "entryUrl": "https://santa-scan.vercel.app/konica",
+  "login": ["cnpj", "username", "password"],
+  "sessionMinutes": 15,
+  "uploadMinutes": 10,
+  "maxPdfMiB": 50,
+  "requires": ["Web Browser habilitado", "Upload digitalizado habilitado", "HTTPS confiável", "API e PostgreSQL ativos"],
+  "universalHardwareGuarantee": false,
+  "physicalDeviceValidated": false,
+  "nativeOemPackage": false,
+  "logoSource": "Imagem fornecida pelo proprietário, preservada em public/santa-scan-logo.png"
+}

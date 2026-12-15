@@ -35,19 +35,19 @@ if (-not $NsisPath) {
     }
 }
 
+# Convert the owner-provided PNG into application icon formats, retaining its artwork and aspect ratio.
 Add-Type -AssemblyName System.Drawing
+$logoPath = Join-Path $projectRoot 'public/santa-scan-logo.png'
+if (-not (Test-Path -LiteralPath $logoPath)) { throw 'Logo oficial ausente.' }
+$logoImage = [Drawing.Image]::FromFile($logoPath)
 $bitmap = New-Object Drawing.Bitmap 512, 512
 $graphics = [Drawing.Graphics]::FromImage($bitmap)
-$graphics.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::AntiAlias
-$graphics.Clear([Drawing.Color]::FromArgb(1, 98, 147))
-$pen = New-Object Drawing.Pen ([Drawing.Color]::White), 20
-$graphics.DrawRectangle($pen, 151, 105, 210, 295)
-$pen.Width = 14
-$graphics.DrawLine($pen, 191, 165, 285, 165)
-$graphics.DrawLine($pen, 191, 318, 322, 318)
-$graphics.DrawLine($pen, 191, 356, 279, 356)
-$beam = New-Object Drawing.Pen ([Drawing.Color]::FromArgb(125, 211, 252)), 22
-$graphics.DrawLine($beam, 90, 254, 422, 254)
+$graphics.Clear([Drawing.Color]::White)
+$graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+$scale = [Math]::Min(512.0 / $logoImage.Width, 512.0 / $logoImage.Height)
+$logoWidth = [int]($logoImage.Width * $scale)
+$logoHeight = [int]($logoImage.Height * $scale)
+$graphics.DrawImage($logoImage, [int]((512 - $logoWidth) / 2), [int]((512 - $logoHeight) / 2), $logoWidth, $logoHeight)
 foreach ($size in @(192, 512)) {
     $resized = New-Object Drawing.Bitmap $bitmap, $size, $size
     $resized.Save((Join-Path $projectRoot "public/icon-$size.png"), [Drawing.Imaging.ImageFormat]::Png)
@@ -57,13 +57,16 @@ $iconBitmap = New-Object Drawing.Bitmap $bitmap, 256, 256
 $pngStream = New-Object IO.MemoryStream
 $iconBitmap.Save($pngStream, [Drawing.Imaging.ImageFormat]::Png)
 $pngBytes = $pngStream.ToArray()
-$iconStream = [IO.File]::Create((Join-Path $binaryDir 'SantaScan.ico'))
+$iconPath = Join-Path $binaryDir 'SantaScan.ico'
+$iconStream = [IO.File]::Create($iconPath)
 $writer = New-Object IO.BinaryWriter $iconStream
 $writer.Write([UInt16]0); $writer.Write([UInt16]1); $writer.Write([UInt16]1)
 $writer.Write([byte]0); $writer.Write([byte]0); $writer.Write([byte]0); $writer.Write([byte]0)
 $writer.Write([UInt16]1); $writer.Write([UInt16]32); $writer.Write([UInt32]$pngBytes.Length); $writer.Write([UInt32]22)
 $writer.Write($pngBytes); $writer.Dispose()
-$pngStream.Dispose(); $iconBitmap.Dispose(); $beam.Dispose(); $pen.Dispose(); $graphics.Dispose(); $bitmap.Dispose()
+Copy-Item -LiteralPath $iconPath -Destination (Join-Path $projectRoot 'public/SantaScan.ico')
+Copy-Item -LiteralPath $iconPath -Destination (Join-Path $releaseDir 'SantaScan.ico')
+$pngStream.Dispose(); $iconBitmap.Dispose(); $graphics.Dispose(); $bitmap.Dispose(); $logoImage.Dispose()
 
 $compilerPath = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 if (-not (Test-Path -LiteralPath $compilerPath)) { throw 'Compilador .NET Framework 4.x não encontrado.' }
